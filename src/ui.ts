@@ -182,6 +182,40 @@ export class Ui {
     tiles[tiles.length - 1]?.scrollIntoView({ block: "nearest" });
   }
 
+  /** Marble picker: swatches for every skin; locked ones show the stars needed. */
+  showMarbles(
+    skins: { id: string; name: string; stars: number; unlocked: boolean; swatch: string }[],
+    selected: string,
+    totalStars: number,
+    onPick: (id: string) => void,
+    onBack: () => void,
+  ): void {
+    this.showPanel("Marbles", `<p>★ ${totalStars} · earn stars to unlock more</p>`, [{ label: "Done", primary: true, onClick: onBack }], "marbles");
+    const grid = document.createElement("div");
+    grid.className = "marble-grid";
+    for (const sk of skins) {
+      const b = document.createElement("button");
+      b.className = "marble-tile" + (sk.id === selected ? " selected" : "") + (sk.unlocked ? "" : " locked");
+      b.disabled = !sk.unlocked;
+      const ball = document.createElement("span");
+      ball.className = "ball";
+      ball.style.backgroundImage = `url(${sk.swatch})`;
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = sk.name;
+      const req = document.createElement("span");
+      req.className = "req";
+      req.textContent = sk.unlocked ? (sk.id === selected ? "Selected" : "") : `🔒 ${sk.stars} ★`;
+      b.append(ball, name, req);
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onPick(sk.id);
+      });
+      grid.appendChild(b);
+    }
+    this.panel.querySelector(".panel-body")!.appendChild(grid);
+  }
+
   hidePanel(): void {
     this.overlay.classList.add("hidden");
   }

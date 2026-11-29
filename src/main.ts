@@ -6,6 +6,7 @@ import { formatTime, Ui } from "./ui";
 import { dailyId } from "./maze";
 import { Music } from "./music";
 import { loadSettings, saveSettings, sensitivityScale, type Settings } from "./settings";
+import { SKINS, skinById } from "./skins";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const ui = new Ui();
@@ -15,6 +16,9 @@ const game = new Game(canvas, ui, input, sfx);
 const settings: Settings = loadSettings();
 
 function applySettings(): void {
+  // A skin you haven't unlocked (e.g. progress reset) falls back to Classic.
+  const skin = skinById(settings.skin);
+  game.setSkin(skin.stars <= game.totalStars ? skin : SKINS[0]);
   sfx.effectsOn = settings.sfx;
   input.sensitivity = sensitivityScale(settings.sensitivity);
   game.ghostEnabled = settings.ghost;
@@ -114,6 +118,7 @@ function showTitle() {
       game.startDaily(today);
     },
   });
+  buttons.push({ label: "Marbles", primary: false, onClick: () => showMarbles() });
   buttons.push({ label: "Settings", primary: false, onClick: () => showSettings(showTitle) });
   if (isTouch && TiltInput.motionSupported) {
     buttons.push({
@@ -202,6 +207,35 @@ function showSettings(back: () => void): void {
       { label: "Done", primary: true, onClick: back },
     ],
     "settings",
+  );
+}
+
+const swatches = new Map<string, string>();
+function swatch(id: string): string {
+  let url = swatches.get(id);
+  if (!url) {
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 128;
+    skinById(id).paint(c.getContext("2d")!, 256, 128);
+    url = c.toDataURL();
+    swatches.set(id, url);
+  }
+  return url;
+}
+
+function showMarbles(): void {
+  const stars = game.totalStars;
+  ui.showMarbles(
+    SKINS.map((s) => ({ id: s.id, name: s.name, stars: s.stars, unlocked: s.stars <= stars, swatch: swatch(s.id) })),
+    game.skin.id,
+    stars,
+    (id) => {
+      settings.skin = id;
+      applySettings();
+      showMarbles();
+    },
+    () => showTitle(),
   );
 }
 

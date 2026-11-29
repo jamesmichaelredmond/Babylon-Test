@@ -17,6 +17,7 @@ import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { CreatePolyhedron } from "@babylonjs/core/Meshes/Builders/polyhedronBuilder";
+import { TrailMesh } from "@babylonjs/core/Meshes/trailMesh";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { FresnelParameters } from "@babylonjs/core/Materials/fresnelParameters";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
@@ -37,6 +38,7 @@ import { GhostRecorder, loadGhost, saveGhost, type GhostPlayback } from "./ghost
 import { isWorldStart, worldFor, worldForDaily, worldIndex, type World } from "./worlds";
 import { Themes } from "./themes";
 import type { Music } from "./music";
+import { newlyUnlocked, skinById, type Skin } from "./skins";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
 
@@ -91,6 +93,10 @@ export class Game {
   private dust: ParticleSystem;
   private sparkle: ParticleSystem;
   private ghostMesh: Mesh;
+  private trail!: TrailMesh;
+  private trailAnchor!: TransformNode;
+  private skinTextures = new Map<string, { diffuse: DynamicTexture; emissive: DynamicTexture | null }>();
+  skin: Skin = skinById("classic");
   private hemi: HemisphericLight;
   private sun: DirectionalLight;
   private spot: SpotLight;
@@ -182,6 +188,7 @@ export class Game {
     this.mats = this.makeMaterials();
     this.themes = new Themes(this.scene);
     this.applyTheme(worldFor(1));
+    this.setSkin(this.skin);
 
     this.marble = CreateSphere("marble", { diameter: DEFAULT_PARAMS.radius * 2, segments: 32 }, this.scene);
     this.marble.material = this.mats.marble;
@@ -189,6 +196,27 @@ export class Game {
     this.marble.rotationQuaternion = Quaternion.Identity();
     this.shadows.addShadowCaster(this.marble);
     this.glow.addExcludedMesh(this.marble);
+
+    // Neon light trail behind the marble (Midnight world). The trail's cross-section follows its
+    // generator's rotation, so it is driven by an anchor that tracks the marble's position and
+    // faces its direction of travel, rather than by the spinning marble itself.
+    this.trailAnchor = new TransformNode("trailAnchor", this.scene);
+    this.trailAnchor.parent = this.board;
+    this.trail = new TrailMesh("trail", this.trailAnchor, this.scene, {
+      diameter: DEFAULT_PARAMS.radius * 0.9,
+      length: 36,
+      autoStart: false,
+    });
+    const trailMat = new StandardMaterial("trailMat", this.scene);
+    trailMat.emissiveColor = new Color3(0.2, 0.75, 1);
+    trailMat.diffuseColor = Color3.Black();
+    trailMat.specularColor = Color3.Black();
+    trailMat.disableLighting = true;
+    trailMat.backFaceCulling = false;
+    trailMat.alpha = 0.7;
+    this.trail.material = trailMat;
+    this.trail.alwaysSelectAsActiveMesh = true; // its bounding box never updates
+    this.trail.setEnabled(false);
 
     // Ghost of your best run: a see-through marble with no shadow.
     this.ghostMesh = CreateSphere("ghost", { diameter: DEFAULT_PARAMS.radius * 2, segments: 20 }, this.scene);
@@ -261,27 +289,6 @@ export class Game {
     return tex;
   }
 
-  private makeMarbleTexture(): DynamicTexture {
-    const w = 512;
-    const h = 256;
-    const tex = new DynamicTexture("marbleTex", { width: w, height: h }, this.scene, true);
-    const ctx = tex.getContext() as CanvasRenderingContext2D;
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#dfe8f5");
-    bg.addColorStop(0.5, "#b8c8de");
-    bg.addColorStop(1, "#dfe8f5");
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-    // Equator band and two meridian stripes make the rolling easy to read.
-    ctx.fillStyle = "#e0483d";
-    ctx.fillRect(0, h * 0.44, w, h * 0.12);
-    ctx.fillStyle = "#2f6fd6";
-    ctx.fillRect(w * 0.24, 0, w * 0.04, h);
-    ctx.fillRect(w * 0.74, 0, w * 0.04, h);
-    tex.update();
-    return tex;
-  }
-
   private makeMaterials() {
     // Floor and wall textures and colors come from the world theme (applyTheme).
     const floor = new StandardMaterial("floorMat", this.scene);
@@ -316,7 +323,6 @@ export class Game {
     start.zOffset = -4;
 
     const marble = new StandardMaterial("marbleMat", this.scene);
-    marble.diffuseTexture = this.makeMarbleTexture();
     marble.specularColor = new Color3(1, 1, 1);
     marble.specularPower = 90;
     marble.emissiveFresnelParameters = new FresnelParameters({
@@ -444,6 +450,34 @@ export class Game {
 
   /* ------------------------------------------------------------------ level building */
 
+  /** Paints (once) and applies a marble skin. */
+  setSkin(skin: Skin): void {
+    this.skin = skin;
+    let tex = this.skinTextures.get(skin.id);
+    if (!tex) {
+      const make = (name: string) => {
+        const t = new DynamicTexture(name, { width: 512, height: 256 }, this.scene, true);
+        skin.paint(t.getContext() as CanvasRenderingContext2D, 512, 256);
+        t.update();
+        return t;
+      };
+      const diffuse = make(`skin-${skin.id}`);
+      let emissive: DynamicTexture | null = null;
+      if (skin.glow > 0) {
+        emissive = make(`skin-${skin.id}-glow`);
+        emissive.level = skin.glow;
+      }
+      tex = { diffuse, emissive };
+      this.skinTextures.set(skin.id, tex);
+    }
+    const m = this.mats.marble;
+    m.diffuseTexture = tex.diffuse;
+    m.emissiveTexture = tex.emissive;
+    m.specularColor = new Color3(skin.specular, skin.specular, skin.specular);
+    m.specularPower = skin.specularPower;
+    m.alpha = skin.alpha;
+  }
+
   /** Switches materials, lighting and physics to a world. */
   private applyTheme(world: World): void {
     this.world = world;
@@ -461,6 +495,7 @@ export class Game {
     this.sun.intensity = look.sun;
     this.glow.intensity = look.glow;
     this.spot.setEnabled(look.spotlight);
+    this.trail?.setEnabled(look.spotlight); // undefined during construction
     this.music?.setWorld(world.id);
   }
 
@@ -528,6 +563,7 @@ export class Game {
     this.ghostMesh.setEnabled(!!this.ghost);
     this.ghostMesh.visibility = 1;
     this.placeGhost();
+    this.trail.stop();
     this.falls = 0;
     this.tilt = { x: 0, z: 0 };
     this.input.releaseAll();
@@ -549,6 +585,7 @@ export class Game {
     } else {
       this.ui.banner(`Level ${this.level}`, line);
     }
+    this.ui.hint(false);
     this.hintActive = this.daily === null && this.level === 1 && this.progress.best[1] === undefined;
     if (this.hintActive) setTimeout(() => this.hintActive && this.ui.hint(true), 1200);
     const best = this.bestTime;
@@ -912,6 +949,12 @@ export class Game {
         if (t >= 1) {
           this.input.calibrate();
           this.setPhase("playing");
+          this.trailAnchor.position.set(s.x, r * 0.6, s.z);
+          this.trailAnchor.computeWorldMatrix(true);
+          if (this.trail.isEnabled()) {
+            this.trail.reset();
+            this.trail.start();
+          }
         }
         break;
       }
@@ -921,6 +964,8 @@ export class Game {
         const s = this.sim.state;
         this.rollMarble(s.x - before.x, s.z - before.z);
         this.marble.position.set(s.x, r, s.z);
+        this.trailAnchor.position.set(s.x, r * 0.6, s.z);
+        if (Math.hypot(s.vx, s.vz) > 0.2) this.trailAnchor.rotation.y = Math.atan2(s.vx, s.vz);
         if (ev.impact > 1.2) {
           this.sfx.click(ev.impact);
           if (ev.impact > 2.5) {
@@ -975,6 +1020,7 @@ export class Game {
           const s = this.startPos();
           this.sim.reset(s.x, s.z);
           if (this.autopilot) this.autopilot = new Autopilot(this.layout);
+          this.trail.stop();
           this.setPhase("dropping");
         }
         break;
@@ -1018,6 +1064,7 @@ export class Game {
     this.vibrate(30);
     this.burst(this.goalPos(), 160);
 
+    const starsBefore = totalStars(this.progress);
     const time = this.elapsed;
     const prevBest = this.bestTime;
     const isBest = prevBest === undefined || time < prevBest;
@@ -1033,6 +1080,13 @@ export class Game {
     }
     saveProgress(this.progress);
     this.lastWin = { time, isBest, prevBest, stars };
+    const unlocked = newlyUnlocked(starsBefore, totalStars(this.progress));
+    if (unlocked.length) {
+      setTimeout(() => {
+        this.sfx.goalOpen();
+        this.ui.toast(`🎉 New marble unlocked: ${unlocked.map((u) => u.name).join(", ")}!`, 3500);
+      }, 1800);
+    }
   }
 
   private lastWin: { time: number; isBest: boolean; prevBest: number | undefined; stars: number } | null = null;
@@ -1117,6 +1171,8 @@ export class Game {
       goalOpen: this.goalOpen,
       ghost: !!this.ghost,
       music: this.music ? this.music.enabled : null,
+      skin: this.skin.id,
+      stars: totalStars(this.progress),
       marble: this.sim ? { ...this.sim.state } : null,
       solution: this.layout ? this.layout.solution.map(toWorld) : [],
       holes: this.layout ? this.layout.holes : [],

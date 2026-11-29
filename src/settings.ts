@@ -2,6 +2,8 @@
 export type Sensitivity = "low" | "normal" | "high";
 
 export interface Settings {
+  /** Selected marble skin id. */
+  skin: string;
   music: boolean;
   sfx: boolean;
   ghost: boolean;
@@ -9,7 +11,7 @@ export interface Settings {
 }
 
 const KEY = "tilt-marble-maze.settings.v1";
-const DEFAULTS: Settings = { music: true, sfx: true, ghost: true, sensitivity: "normal" };
+const DEFAULTS: Settings = { skin: "classic", music: true, sfx: true, ghost: true, sensitivity: "normal" };
 
 export function loadSettings(): Settings {
   try {
@@ -17,6 +19,7 @@ export function loadSettings(): Settings {
     if (raw) {
       const s = JSON.parse(raw) as Partial<Settings>;
       return {
+        skin: typeof s.skin === "string" ? s.skin : DEFAULTS.skin,
         music: s.music ?? DEFAULTS.music,
         sfx: s.sfx ?? DEFAULTS.sfx,
         ghost: s.ghost ?? DEFAULTS.ghost,

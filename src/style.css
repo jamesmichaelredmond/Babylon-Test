@@ -481,3 +481,63 @@ button.icon {
     transform: translateX(calc(-50% + 10px)) rotate(2deg);
   }
 }
+
+.panel.marbles,
+.panel.settings {
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+}
+
+.panel.marbles .panel-body {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.marble-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+  padding: 2px;
+}
+
+.marble-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 4px 10px;
+}
+
+.marble-tile.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent) inset;
+}
+
+.marble-tile.locked .ball {
+  filter: grayscale(1) brightness(0.45);
+}
+
+.marble-tile .ball {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background-size: 200% 100%;
+  background-position: 30% 50%;
+  box-shadow:
+    inset -8px -10px 16px rgba(0, 0, 0, 0.55),
+    inset 6px 6px 12px rgba(255, 255, 255, 0.35),
+    0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.marble-tile .name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.marble-tile .req {
+  font-size: 11px;
+  color: var(--muted);
+  min-height: 13px;
+}
