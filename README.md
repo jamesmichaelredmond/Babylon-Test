@@ -22,7 +22,9 @@ To test on a phone on the same Wi-Fi: `npm run dev -- --host`, then open the pri
 
 ## Deploy
 
-It's a static Vite site with no server. On Vercel, import the repo with the **Vite** preset (build `npm run build`, output `dist`). Any static host works the same way.
+**GitHub Pages (set up):** every push to `main` runs `.github/workflows/deploy-pages.yml`, which tests, builds, and publishes to https://jamesmichaelredmond.github.io/Babylon-Test/. One-time setting: repo **Settings → Pages → Source: GitHub Actions**.
+
+**Elsewhere:** it's a static Vite site with no server. On Vercel, import the repo with the **Vite** preset (build `npm run build`, output `dist`). Any static host works the same way.
 
 ## How it's put together
 
