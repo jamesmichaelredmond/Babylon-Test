@@ -36,6 +36,11 @@ export const DEFAULT_PARAMS: PhysicsParams = {
   fixedStep: 1 / 240,
 };
 
+/** Steepest board tilt, in radians. */
+export const MAX_TILT = (14 * Math.PI) / 180;
+/** How quickly the board follows the input (per second); higher = snappier. */
+export const TILT_RESPONSE = 12;
+
 /** A solid rolling sphere accelerates at 5/7 g sin(theta) down a slope. */
 const ROLLING_FACTOR = 5 / 7;
 

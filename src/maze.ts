@@ -28,6 +28,8 @@ export interface Hole {
   x: number;
   z: number;
   radius: number;
+  /** True for holes placed in the way on the solution route (offset to one side of the corridor). */
+  onPath: boolean;
 }
 
 export interface MazeLayout {
@@ -176,28 +178,36 @@ export function buildWalls(passages: number[][], cellSize: number, thickness: nu
 export interface LevelConfig {
   cols: number;
   rows: number;
-  holeCount: number;
+  /** Holes placed in the way on the solution path. */
+  pathHoles: number;
+  /** How far path holes sit off the corridor centerline. Smaller = narrower gap past them. */
+  pathOffset: number;
+  /** Trap holes in side branches. */
+  trapHoles: number;
   /** Seconds allowed to finish. */
   timeLimit: number;
   seed: number;
 }
 
-/** Difficulty curve: the maze grows and gains holes each level. */
+/** Difficulty curve: mazes grow, more holes sit on the route, and the gaps past them narrow. */
 export function levelConfig(level: number, seedBase = 1337): LevelConfig {
   const l = Math.max(1, Math.floor(level));
   // Capped narrower than tall so big levels still read well on a portrait phone.
   const cols = Math.min(4 + l, 8);
   const rows = Math.min(5 + l, 13);
-  const holeCount = Math.min(l === 1 ? 2 : 2 + Math.floor(l * 1.5), Math.floor((cols * rows) / 4));
+  const pathHoles = Math.min(1 + l, 12);
+  const pathOffset = Math.max(0.38, 0.52 - (l - 1) * 0.02);
+  const trapHoles = Math.min(1 + Math.floor(l * 0.75), 8);
   const cells = cols * rows;
-  const timeLimit = Math.round(20 + cells * 0.9 + holeCount * 2);
-  return { cols, rows, holeCount, timeLimit, seed: seedBase + l * 7919 };
+  const timeLimit = Math.round(20 + cells * 0.9 + pathHoles * 2.5 + trapHoles);
+  return { cols, rows, pathHoles, pathOffset, trapHoles, timeLimit, seed: seedBase + l * 7919 };
 }
 
-/** Cell pitch. Corridors are CELL_SIZE - WALL_THICKNESS wide, roughly 2.6 marble widths. */
 export const CELL_SIZE = 2.5;
 export const WALL_THICKNESS = 0.3;
-export const HOLE_RADIUS = 0.6;
+export const HOLE_RADIUS = 0.55;
+/** Marble center within this distance of the goal center wins the level. */
+export const GOAL_RADIUS = 0.55;
 
 /**
  * A hole sits in the middle of its cell, except in a dead end, where it's pushed toward the
@@ -221,29 +231,68 @@ export function placeHole(
     center.x -= d.dc * shift;
     center.z += d.dr * shift;
   }
-  return { x: center.x, z: center.z, radius: holeRadius };
+  return { x: center.x, z: center.z, radius: holeRadius, onPath: false };
 }
 
-/** Builds a complete, solvable level layout. */
-export function generateMaze(
-  cols: number,
-  rows: number,
-  holeCount: number,
-  seed: number,
-  cellSize = CELL_SIZE,
-  wallThickness = WALL_THICKNESS,
-  holeRadius = HOLE_RADIUS,
-): MazeLayout {
+export interface MazeOptions {
+  /** Holes placed in the way on straight stretches of the solution path. */
+  pathHoles?: number;
+  /** Distance of path holes from the corridor centerline. */
+  pathOffset?: number;
+  cellSize?: number;
+  wallThickness?: number;
+  holeRadius?: number;
+}
+
+/** Builds a complete, solvable level layout. `holeCount` is the number of side-branch trap holes. */
+export function generateMaze(cols: number, rows: number, holeCount: number, seed: number, opts: MazeOptions = {}): MazeLayout {
+  const cellSize = opts.cellSize ?? CELL_SIZE;
+  const wallThickness = opts.wallThickness ?? WALL_THICKNESS;
+  const holeRadius = opts.holeRadius ?? HOLE_RADIUS;
+  // Keep path holes fully inside the corridor (not overlapping a wall).
+  const maxOffset = cellSize / 2 - wallThickness / 2 - holeRadius - 0.02;
+  const pathOffset = Math.min(opts.pathOffset ?? 0.45, maxOffset);
+
   const rand = mulberry32(seed);
   const passages = carveMaze(cols, rows, rand);
   const start: Cell = { col: 0, row: rows - 1 }; // near-left corner
   const goal: Cell = { col: cols - 1, row: 0 }; // far-right corner
   const solution = findPath(passages, start, goal);
   const walls = buildWalls(passages, cellSize, wallThickness);
+  const holes: Hole[] = [];
 
-  // Holes go only on cells that are NOT on the solution path and not adjacent to start/goal,
-  // so every level is always completable. Prefer cells next to the solution path, where a
-  // careless roll is most likely to end up.
+  // 1) Holes in the way: on straight stretches of the route (not corners, not next to the start
+  //    or goal), pushed to one side so there's always a gap to slip past on the other side.
+  //    At least two path cells apart so there's room to recover between them.
+  const straight: number[] = [];
+  for (let k = 2; k < solution.length - 2; k++) {
+    const a = solution[k - 1];
+    const b = solution[k + 1];
+    if (a.col === b.col || a.row === b.row) straight.push(k);
+  }
+  for (let k = straight.length - 1; k > 0; k--) {
+    const j = Math.floor(rand() * (k + 1));
+    [straight[k], straight[j]] = [straight[j], straight[k]];
+  }
+  const usedPath: number[] = [];
+  for (const k of straight) {
+    if (usedPath.length >= (opts.pathHoles ?? 0)) break;
+    if (usedPath.some((u) => Math.abs(u - k) < 3)) continue;
+    usedPath.push(k);
+    const cell = solution[k];
+    const runsAlongZ = solution[k - 1].col === solution[k + 1].col; // corridor runs along z
+    const side = rand() < 0.5 ? -1 : 1;
+    const c = cellCenter(cell, cols, rows, cellSize);
+    holes.push({
+      x: runsAlongZ ? c.x + side * pathOffset : c.x,
+      z: runsAlongZ ? c.z : c.z + side * pathOffset,
+      radius: holeRadius,
+      onPath: true,
+    });
+  }
+
+  // 2) Trap holes in side branches, preferring cells right next to the route, where an
+  //    overshoot at a junction ends up.
   const onPath = new Set(solution.map((c) => `${c.col},${c.row}`));
   const nearEnds = (c: Cell) =>
     Math.abs(c.col - start.col) + Math.abs(c.row - start.row) <= 1 ||
@@ -262,10 +311,9 @@ export function generateMaze(
     }
   }
 
-  const holes: Hole[] = [];
   const count = Math.min(holeCount, candidates.length);
   for (let i = 0; i < count; i++) {
-    const total = candidates.reduce((s, c) => s + c.weight, 0);
+    const total = candidates.reduce((sum, c) => sum + c.weight, 0);
     let pick = rand() * total;
     let idx = 0;
     while (idx < candidates.length - 1 && pick >= candidates[idx].weight) {
@@ -290,4 +338,13 @@ export function generateMaze(
     solution,
     passages,
   };
+}
+
+/** The maze for a numbered level. */
+export function generateLevel(level: number): MazeLayout {
+  const cfg = levelConfig(level);
+  return generateMaze(cfg.cols, cfg.rows, cfg.trapHoles, cfg.seed, {
+    pathHoles: cfg.pathHoles,
+    pathOffset: cfg.pathOffset,
+  });
 }

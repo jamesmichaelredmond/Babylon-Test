@@ -4,13 +4,12 @@ import { Scene } from "@babylonjs/core/scene";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { fitCamera, projectAll, tiltedCorners, type FitInput } from "../src/camera-fit";
-import { generateMaze, levelConfig } from "../src/maze";
+import { generateLevel } from "../src/maze";
 
 const MAX_TILT = (14 * Math.PI) / 180;
 
 function input(level: number, aspect: number, hudFrac = 0.09): FitInput {
-  const cfg = levelConfig(level);
-  const m = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
+  const m = generateLevel(level);
   const margin = 0.8;
   return {
     halfW: (m.width + margin) / 2,

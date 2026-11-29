@@ -4,6 +4,7 @@ import {
   cellCenter,
   E,
   findPath,
+  generateLevel,
   generateMaze,
   levelConfig,
   mulberry32,
@@ -59,27 +60,63 @@ describe("carveMaze", () => {
 });
 
 describe("generateMaze", () => {
-  it("always has a solution and never puts a hole on it", () => {
+  it("always has a solution from start to goal", () => {
     for (let level = 1; level <= 15; level++) {
-      const cfg = levelConfig(level);
-      const maze = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
+      const maze = generateLevel(level);
       expect(maze.solution.length).toBeGreaterThan(1);
       expect(maze.solution[0]).toEqual(maze.start);
       expect(maze.solution[maze.solution.length - 1]).toEqual(maze.goal);
-      for (const cell of maze.solution) {
-        const c = cellCenter(cell, maze.cols, maze.rows, maze.cellSize);
-        for (const h of maze.holes) {
-          // Hole is in a different cell from every solution cell (at most shifted within its own cell).
+    }
+  });
+
+  it("puts path holes in the way on straight stretches, off-center, spaced apart", () => {
+    let total = 0;
+    for (let level = 1; level <= 15; level++) {
+      const cfg = levelConfig(level);
+      const maze = generateLevel(level);
+      const pathHoles = maze.holes.filter((h) => h.onPath);
+      total += pathHoles.length;
+      expect(pathHoles.length).toBeLessThanOrEqual(cfg.pathHoles);
+      const indices: number[] = [];
+      for (const h of pathHoles) {
+        const k = maze.solution.findIndex((cell) => {
+          const c = cellCenter(cell, maze.cols, maze.rows, maze.cellSize);
+          return Math.abs(h.x - c.x) < maze.cellSize / 2 && Math.abs(h.z - c.z) < maze.cellSize / 2;
+        });
+        expect(k).toBeGreaterThanOrEqual(2); // on the route, not next to the start
+        expect(k).toBeLessThanOrEqual(maze.solution.length - 3); // nor next to the goal
+        const a = maze.solution[k - 1];
+        const b = maze.solution[k + 1];
+        expect(a.col === b.col || a.row === b.row).toBe(true); // straight stretch, not a corner
+        const c = cellCenter(maze.solution[k], maze.cols, maze.rows, maze.cellSize);
+        const off = Math.hypot(h.x - c.x, h.z - c.z);
+        expect(off).toBeCloseTo(Math.min(cfg.pathOffset, maze.cellSize / 2 - maze.wallThickness / 2 - h.radius - 0.02), 9);
+        // Offset is across the corridor, leaving the other side open.
+        if (a.col === b.col) expect(h.z).toBeCloseTo(c.z, 9);
+        else expect(h.x).toBeCloseTo(c.x, 9);
+        indices.push(k);
+      }
+      indices.sort((x, y) => x - y);
+      for (let i = 1; i < indices.length; i++) expect(indices[i] - indices[i - 1]).toBeGreaterThanOrEqual(3);
+    }
+    expect(total).toBeGreaterThan(30); // the route really does have holes on it
+  });
+
+  it("keeps trap holes off the route", () => {
+    for (let level = 1; level <= 15; level++) {
+      const maze = generateLevel(level);
+      for (const h of maze.holes.filter((x) => !x.onPath)) {
+        for (const cell of maze.solution) {
+          const c = cellCenter(cell, maze.cols, maze.rows, maze.cellSize);
           expect(Math.hypot(h.x - c.x, h.z - c.z)).toBeGreaterThanOrEqual(maze.cellSize * 0.75);
         }
       }
     }
   });
 
-  it("places the requested number of holes when there is room", () => {
-    const cfg = levelConfig(4);
-    const maze = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
-    expect(maze.holes.length).toBe(cfg.holeCount);
+  it("places the requested number of trap holes when there is room", () => {
+    const maze = generateMaze(7, 8, 4, 99);
+    expect(maze.holes.filter((h) => !h.onPath).length).toBe(4);
     const keys = new Set(maze.holes.map((h) => `${h.x},${h.z}`));
     expect(keys.size).toBe(maze.holes.length);
   });
@@ -96,14 +133,14 @@ describe("generateMaze", () => {
 describe("hole placement", () => {
   it("never overlaps a wall and pushes dead-end holes away from the opening", () => {
     for (let level = 1; level <= 12; level++) {
-      const cfg = levelConfig(level);
-      const maze = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
+      const maze = generateLevel(level);
       for (const h of maze.holes) {
         for (const w of maze.walls) {
           const qx = Math.max(w.x - w.w / 2, Math.min(h.x, w.x + w.w / 2));
           const qz = Math.max(w.z - w.d / 2, Math.min(h.z, w.z + w.d / 2));
           expect(Math.hypot(h.x - qx, h.z - qz)).toBeGreaterThanOrEqual(h.radius);
         }
+        if (h.onPath) continue; // checked above
         // Which cell is it in, and is that a dead end?
         const col = Math.round(h.x / maze.cellSize + (maze.cols - 1) / 2);
         const row = Math.round((maze.rows - 1) / 2 - h.z / maze.cellSize);
@@ -130,7 +167,9 @@ describe("levelConfig", () => {
     for (let l = 2; l <= 20; l++) {
       const cur = levelConfig(l);
       expect(cur.cols * cur.rows).toBeGreaterThanOrEqual(prev.cols * prev.rows);
-      expect(cur.holeCount).toBeGreaterThanOrEqual(prev.holeCount);
+      expect(cur.pathHoles).toBeGreaterThanOrEqual(prev.pathHoles);
+      expect(cur.trapHoles).toBeGreaterThanOrEqual(prev.trapHoles);
+      expect(cur.pathOffset).toBeLessThanOrEqual(prev.pathOffset);
       prev = cur;
     }
     expect(levelConfig(50).cols).toBeLessThanOrEqual(11);

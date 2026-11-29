@@ -144,5 +144,6 @@ if (new URLSearchParams(location.search).has("debug")) {
     setTilt: (x: number, z: number) => (input.override = { x, z }),
     clearTilt: () => (input.override = null),
     start: (level: number) => startAt(level),
+    autopilot: (on = true) => game.debugAutopilot(on),
   };
 }

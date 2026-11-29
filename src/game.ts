@@ -23,8 +23,9 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import "@babylonjs/core/Particles/particleSystemComponent";
 
 import { fitCamera } from "./camera-fit";
-import { cellCenter, generateMaze, levelConfig, type MazeLayout } from "./maze";
-import { DEFAULT_PARAMS, MarbleSim } from "./physics";
+import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, type MazeLayout } from "./maze";
+import { DEFAULT_PARAMS, MAX_TILT, MarbleSim, TILT_RESPONSE } from "./physics";
+import { Autopilot } from "./autopilot";
 import type { TiltInput } from "./input";
 import type { Sfx } from "./audio";
 import { formatTime, type Ui } from "./ui";
@@ -32,15 +33,12 @@ import { loadProgress, saveProgress, type Progress } from "./storage";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
 
-const MAX_TILT = (14 * Math.PI) / 180;
-const TILT_RESPONSE = 12; // higher = snappier board
 const WALL_HEIGHT = 0.7;
 const BOARD_MARGIN = 0.8;
 /** Camera looks at the board from the player's side (-z), tipped 24 degrees off straight down. */
 const CAMERA_ALPHA = -Math.PI / 2;
 const CAMERA_BETA = 0.42;
 const BASE_THICKNESS = 0.5;
-const GOAL_RADIUS = 0.55;
 const DROP_TIME = 0.55;
 const FALL_TIME = 0.6;
 
@@ -305,9 +303,8 @@ export class Game {
 
   /** Builds a level's board behind the title screen without starting play. */
   showPreview(level: number): void {
-    const cfg = levelConfig(Math.max(1, level));
     this.level = Math.max(1, level);
-    this.layout = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
+    this.layout = generateLevel(this.level);
     this.buildLevelMeshes();
     const s = this.startPos();
     this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes);
@@ -319,9 +316,10 @@ export class Game {
   }
 
   startLevel(level: number): void {
+    this.autopilot = null;
     this.level = Math.max(1, Math.floor(level));
     const cfg = levelConfig(this.level);
-    this.layout = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
+    this.layout = generateLevel(this.level);
     this.buildLevelMeshes();
     const s = this.startPos();
     this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes);
@@ -526,7 +524,8 @@ export class Game {
     if (this.phase === "paused") return;
 
     // Board tilt follows input only while playing; otherwise eases back to level.
-    const want = this.phase === "playing" ? this.input.read() : { x: 0, z: 0 };
+    const want =
+      this.phase !== "playing" ? { x: 0, z: 0 } : this.autopilot ? this.autopilot.tilt(this.sim.state) : this.input.read();
     const k = 1 - Math.exp(-TILT_RESPONSE * dt);
     this.tilt.x += (want.x * MAX_TILT - this.tilt.x) * k;
     this.tilt.z += (want.z * MAX_TILT - this.tilt.z) * k;
@@ -586,6 +585,7 @@ export class Game {
         if (t >= 1) {
           const s = this.startPos();
           this.sim.reset(s.x, s.z);
+          if (this.autopilot) this.autopilot = new Autopilot(this.layout);
           this.setPhase("dropping");
         }
         break;
@@ -679,6 +679,13 @@ export class Game {
   }
 
   /* ------------------------------------------------------------------ debug hooks (used by e2e tests) */
+
+  private autopilot: Autopilot | null = null;
+
+  /** Debug only: let the autopilot drive until the level ends. */
+  debugAutopilot(on: boolean): void {
+    this.autopilot = on && this.layout ? new Autopilot(this.layout) : null;
+  }
 
   debugSnapshot() {
     const toWorld = (c: { col: number; row: number }) =>

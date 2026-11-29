@@ -7,7 +7,7 @@ A Babylon.js + TypeScript take on the classic wooden labyrinth game. Tilt the bo
 - **Esc / P** pauses; **Enter / Space** hits the highlighted button
 - Phones play in portrait. Android locks rotation (and goes fullscreen) when you tap Play; iOS can't be locked from a web page, so the game pauses if the phone turns sideways. Rotation Lock in Control Center avoids that.
 
-Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Mazes grow and gain holes as you go. Holes are never placed on the solution path, so every level is always beatable. Best times and the furthest level reached are saved in the browser.
+Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Holes sit right on the route, pushed to one side of the corridor so there's a gap to squeeze past, plus trap holes in side branches. Each level adds more holes on the route and narrows the gaps. `tests/solvable.test.ts` drives an autopilot through levels 1–12 on the real physics to prove each one is beatable in time. Best times and the furthest level reached are saved in the browser.
 
 ## Run it
 
@@ -34,6 +34,7 @@ To test on a phone on the same Wi-Fi: `npm run dev -- --host`, then open the pri
 | `src/maze.ts` | Seeded maze carving (recursive backtracker), BFS solution path, wall boxes, hole placement, difficulty curve |
 | `src/physics.ts` | Custom fixed-step marble physics: rolling-sphere acceleration from tilt, circle-vs-box wall collisions, hole lips |
 | `src/camera-fit.ts` | Picks the closest camera distance that keeps every board corner on screen at every reachable tilt |
+| `src/autopilot.ts` | Steers the marble along the route and around holes (tests and `?debug` only) |
 | `src/game.ts` | Babylon scene, procedural textures, level meshes, camera framing, game states (drop, play, fall, win, timeout, pause) |
 | `src/input.ts` | Keyboard, drag, and device-orientation tilt input |
 | `src/audio.ts` | Synthesized sound effects (no audio files) |
@@ -45,4 +46,4 @@ There are no external assets: wood grain, the marble's stripes, holes and confet
 
 ## Testing notes
 
-`?debug` in the URL exposes `window.__maze` (`snapshot()`, `setTilt(x, z)`, `clearTilt()`, `start(level)`). This lets automated browser tests drive the marble along the solution path and confirm levels can be cleared.
+`?debug` in the URL exposes `window.__maze` (`snapshot()`, `setTilt(x, z)`, `clearTilt()`, `start(level)`, `autopilot(on)`). This lets automated browser tests drive the marble along the solution path and confirm levels can be cleared.

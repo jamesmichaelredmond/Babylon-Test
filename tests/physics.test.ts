@@ -69,7 +69,7 @@ describe("MarbleSim", () => {
   });
 
   it("drops the marble into a hole it rolls over", () => {
-    const sim = new MarbleSim(0, 0, [], [{ x: 2, z: 0, radius: 0.6 }]);
+    const sim = new MarbleSim(0, 0, [], [{ x: 2, z: 0, radius: 0.6, onPath: true }]);
     let fell = -1;
     for (let i = 0; i < 240 && fell < 0; i++) fell = sim.update(1 / 60, MAX_TILT * 0.5, 0).fellInto;
     expect(fell).toBe(0);
