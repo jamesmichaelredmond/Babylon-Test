@@ -3,7 +3,18 @@ export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private lastClick = 0;
-  muted = false;
+  private rollGain: GainNode | null = null;
+  private rollFilter: BiquadFilterNode | null = null;
+  private _muted = false;
+
+  get muted(): boolean {
+    return this._muted;
+  }
+
+  set muted(m: boolean) {
+    this._muted = m;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.02);
+  }
 
   unlock(): void {
     try {
@@ -14,6 +25,7 @@ export class Sfx {
         this.master = this.ctx.createGain();
         this.master.gain.value = 0.5;
         this.master.connect(this.ctx.destination);
+        this.startRollLoop();
       }
       if (this.ctx.state === "suspended") void this.ctx.resume();
     } catch {
@@ -21,8 +33,44 @@ export class Sfx {
     }
   }
 
+  /**
+   * Rolling rumble: a looping brown-noise buffer through a low-pass filter. roll() opens the
+   * filter and raises the volume with speed, so a fast marble sounds like a fast marble.
+   */
+  private startRollLoop(): void {
+    if (!this.ctx || !this.master) return;
+    const len = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      data[i] = last * 3.5;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    this.rollFilter = this.ctx.createBiquadFilter();
+    this.rollFilter.type = "lowpass";
+    this.rollFilter.frequency.value = 200;
+    this.rollGain = this.ctx.createGain();
+    this.rollGain.gain.value = 0;
+    src.connect(this.rollFilter).connect(this.rollGain).connect(this.master);
+    src.start();
+  }
+
+  /** Call every frame with the marble's speed (0 when it isn't rolling on the board). */
+  roll(speed: number): void {
+    if (!this.ctx || !this.rollGain || !this.rollFilter) return;
+    const t = this.ctx.currentTime;
+    const v = Math.min(1, speed / 12);
+    this.rollGain.gain.setTargetAtTime(speed < 0.15 ? 0 : 0.05 + v * 0.45, t, 0.05);
+    this.rollFilter.frequency.setTargetAtTime(180 + v * 900, t, 0.05);
+  }
+
   private tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number) {
-    if (!this.ctx || !this.master || this.muted) return;
+    if (!this.ctx || !this.master || this._muted) return;
     const t = this.ctx.currentTime + when;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();

@@ -281,3 +281,60 @@ button.icon {
     transform: rotate(0deg);
   }
 }
+
+#banner {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 38%;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.6);
+}
+
+#banner.show {
+  animation: banner 1.9s ease-out forwards;
+}
+
+.banner-title {
+  font-size: 48px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.banner-sub {
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 600;
+  color: #ffd86b;
+}
+
+@keyframes banner {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  15% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+}
+
+#hud-gems.pop {
+  display: inline-block;
+  animation: gempop 0.35s ease-out;
+}
+
+@keyframes gempop {
+  40% {
+    transform: scale(1.45);
+  }
+}

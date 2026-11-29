@@ -71,6 +71,10 @@ export class Game {
   private lastLockedHint = 0;
   private goalLight: PointLight;
   private confetti: ParticleSystem;
+  private dust: ParticleSystem;
+  private sparkle: ParticleSystem;
+  /** Camera shake strength (decays to 0). */
+  private shake = 0;
 
   private mats: Record<
     "floor" | "wall" | "hole" | "rim" | "goal" | "goalLocked" | "gem" | "start" | "marble",
@@ -145,6 +149,8 @@ export class Game {
     this.glow.addExcludedMesh(this.marble);
 
     this.confetti = this.makeConfetti();
+    this.dust = this.makeDust();
+    this.sparkle = this.makeSparkle();
 
     this.progress = loadProgress();
 
@@ -294,18 +300,87 @@ export class Game {
     return { floor, wall, hole, rim, goal, goalLocked, gem, start, marble };
   }
 
-  private makeConfetti(): ParticleSystem {
-    const ps = new ParticleSystem("confetti", 400, this.scene);
+  private dotTexture(): DynamicTexture {
+    if (this.dotTex) return this.dotTex;
     const tex = new DynamicTexture("dotTex", { width: 64, height: 64 }, this.scene, false);
     const ctx = tex.getContext() as CanvasRenderingContext2D;
     ctx.clearRect(0, 0, 64, 64);
-    ctx.fillStyle = "#fff";
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.6, "rgba(255,255,255,0.95)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(32, 32, 28, 0, Math.PI * 2);
+    ctx.arc(32, 32, 30, 0, Math.PI * 2);
     ctx.fill();
     tex.hasAlpha = true;
     tex.update();
-    ps.particleTexture = tex;
+    this.dotTex = tex;
+    return tex;
+  }
+
+  private dotTex: DynamicTexture | null = null;
+
+  /** Puffs of sawdust where the marble smacks a wall. */
+  private makeDust(): ParticleSystem {
+    const ps = new ParticleSystem("dust", 200, this.scene);
+    ps.particleTexture = this.dotTexture();
+    ps.emitter = Vector3.Zero();
+    ps.minEmitBox = new Vector3(-0.05, 0, -0.05);
+    ps.maxEmitBox = new Vector3(0.05, 0.1, 0.05);
+    ps.color1 = new Color4(0.95, 0.85, 0.65, 0.9);
+    ps.color2 = new Color4(0.8, 0.65, 0.45, 0.8);
+    ps.colorDead = new Color4(0.8, 0.7, 0.5, 0);
+    ps.minSize = 0.06;
+    ps.maxSize = 0.16;
+    ps.minLifeTime = 0.25;
+    ps.maxLifeTime = 0.5;
+    ps.emitRate = 0;
+    ps.gravity = new Vector3(0, -4, 0);
+    ps.direction1 = new Vector3(-1, 1.5, -1);
+    ps.direction2 = new Vector3(1, 3, 1);
+    ps.minEmitPower = 0.4;
+    ps.maxEmitPower = 1.2;
+    ps.blendMode = ParticleSystem.BLENDMODE_STANDARD;
+    ps.start();
+    return ps;
+  }
+
+  /** Gold sparkles when a gem is collected. */
+  private makeSparkle(): ParticleSystem {
+    const ps = new ParticleSystem("sparkle", 200, this.scene);
+    ps.particleTexture = this.dotTexture();
+    ps.emitter = Vector3.Zero();
+    ps.minEmitBox = new Vector3(-0.1, 0, -0.1);
+    ps.maxEmitBox = new Vector3(0.1, 0.2, 0.1);
+    ps.color1 = new Color4(1, 0.9, 0.4, 1);
+    ps.color2 = new Color4(1, 0.7, 0.1, 1);
+    ps.colorDead = new Color4(1, 1, 0.8, 0);
+    ps.minSize = 0.05;
+    ps.maxSize = 0.14;
+    ps.minLifeTime = 0.3;
+    ps.maxLifeTime = 0.7;
+    ps.emitRate = 0;
+    ps.gravity = new Vector3(0, -3, 0);
+    ps.direction1 = new Vector3(-2, 2, -2);
+    ps.direction2 = new Vector3(2, 5, 2);
+    ps.minEmitPower = 0.6;
+    ps.maxEmitPower = 1.4;
+    ps.blendMode = ParticleSystem.BLENDMODE_ADD;
+    ps.start();
+    return ps;
+  }
+
+  /** Emits `count` particles from a board-space point (emitters are world space; the board tilts). */
+  private emitAt(ps: ParticleSystem, x: number, y: number, z: number, count: number): void {
+    ps.emitter = Vector3.TransformCoordinates(new Vector3(x, y, z), this.board.computeWorldMatrix(true));
+    ps.manualEmitCount = count;
+    if (!ps.isStarted()) ps.start();
+  }
+
+  private makeConfetti(): ParticleSystem {
+    const ps = new ParticleSystem("confetti", 400, this.scene);
+    ps.particleTexture = this.dotTexture();
     ps.emitter = Vector3.Zero();
     ps.minEmitBox = new Vector3(-0.2, 0, -0.2);
     ps.maxEmitBox = new Vector3(0.2, 0.2, 0.2);
@@ -362,6 +437,8 @@ export class Game {
     this.updateHud();
     this.fitCamera(); // after the HUD is visible so its height is measured
     this.setPhase("dropping");
+    const n = this.layout.gems.length;
+    this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ${Math.round(this.timeLeft)}s on the clock`);
   }
 
   private startPos() {
@@ -477,9 +554,7 @@ export class Game {
 
   /** Confetti from a board-space point (emitters are in world space, and the board is tilted). */
   private burst(p: { x: number; z: number }, count: number): void {
-    this.confetti.emitter = Vector3.TransformCoordinates(new Vector3(p.x, 0.3, p.z), this.board.computeWorldMatrix(true));
-    this.confetti.manualEmitCount = count;
-    this.confetti.start();
+    this.emitAt(this.confetti, p.x, 0.3, p.z, count);
   }
 
   private collectGem(i: number): void {
@@ -487,6 +562,9 @@ export class Game {
     const mesh = this.gemMeshes[i];
     this.shadows.removeShadowCaster(mesh);
     this.gemPops.push({ mesh, t: 0 });
+    const gem = this.layout.gems[i];
+    this.emitAt(this.sparkle, gem.x, 0.6, gem.z, 40);
+    this.ui.popGems();
     this.sfx.pickup(this.gemsCollected, this.collected.length);
     this.vibrate(15);
     if (this.collected.every(Boolean)) this.setGoalOpen(true, true);
@@ -624,6 +702,19 @@ export class Game {
       this.board.rotation.x = Math.cos(t * 0.5) * 0.05;
       return;
     }
+    // Speed-driven rolling sound: only while the marble is actually rolling on the board.
+    this.sfx.roll(this.phase === "playing" ? Math.hypot(this.sim.state.vx, this.sim.state.vz) : 0);
+
+    // Camera shake rides on the screen offset (moving the target would re-aim the camera).
+    if (this.shake > 0.001) {
+      this.shake *= Math.exp(-7 * dt);
+      const amp = this.shake * this.camera.radius * 0.02;
+      this.camera.targetScreenOffset.set((Math.random() - 0.5) * amp, (Math.random() - 0.5) * amp);
+    } else if (this.shake !== 0) {
+      this.shake = 0;
+      this.camera.targetScreenOffset.set(0, 0);
+    }
+
     if (this.phase === "paused") return;
 
     // Board tilt follows input only while playing; otherwise eases back to level.
@@ -656,7 +747,14 @@ export class Game {
         const s = this.sim.state;
         this.rollMarble(s.x - before.x, s.z - before.z);
         this.marble.position.set(s.x, r, s.z);
-        if (ev.impact > 1.2) this.sfx.click(ev.impact);
+        if (ev.impact > 1.2) {
+          this.sfx.click(ev.impact);
+          if (ev.impact > 2.5) {
+            const r0 = DEFAULT_PARAMS.radius;
+            this.emitAt(this.dust, s.x - ev.impactNx * r0, 0.15, s.z - ev.impactNz * r0, Math.min(24, Math.round(ev.impact * 2.5)));
+          }
+          if (ev.impact > 6) this.shake = Math.max(this.shake, 0.04 * Math.min(1, (ev.impact - 6) / 6));
+        }
 
         this.timeLeft -= dt;
         this.elapsed += dt;
@@ -668,6 +766,7 @@ export class Game {
           this.falls++;
           this.sfx.fall();
           this.vibrate(60);
+          this.shake = 0.12;
           this.setPhase("falling");
         } else {
           this.layout.gems.forEach((gem, i) => {

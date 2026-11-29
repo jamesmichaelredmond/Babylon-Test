@@ -39,6 +39,7 @@ export class Ui {
   readonly muteBtn = $<HTMLButtonElement>("btn-mute");
   readonly levelBtn = $<HTMLButtonElement>("btn-level");
   private toastEl = $("toast");
+  private bannerEl = $("banner");
   private toastTimer = 0;
   private lastSecond = -1;
 
@@ -67,6 +68,27 @@ export class Ui {
 
   showLevelButton(show: boolean): void {
     this.levelBtn.classList.toggle("hidden", !show);
+  }
+
+  /** Big centered title that fades out by itself (level intros). */
+  banner(title: string, sub: string): void {
+    this.bannerEl.innerHTML = "";
+    const h = document.createElement("div");
+    h.className = "banner-title";
+    h.textContent = title;
+    const p = document.createElement("div");
+    p.className = "banner-sub";
+    p.textContent = sub;
+    this.bannerEl.append(h, p);
+    this.bannerEl.classList.remove("show");
+    void this.bannerEl.offsetWidth; // restart the CSS animation
+    this.bannerEl.classList.add("show");
+  }
+
+  popGems(): void {
+    this.gems.classList.remove("pop");
+    void this.gems.offsetWidth;
+    this.gems.classList.add("pop");
   }
 
   toast(text: string, ms = 1600): void {

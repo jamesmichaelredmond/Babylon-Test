@@ -47,6 +47,9 @@ const ROLLING_FACTOR = 5 / 7;
 export interface StepEvents {
   /** Largest wall impact speed (normal component) seen during this update, 0 if none. */
   impact: number;
+  /** Wall normal of that impact (points from the wall toward the marble). */
+  impactNx: number;
+  impactNz: number;
   /** Index of the hole the marble fell into, or -1. */
   fellInto: number;
 }
@@ -55,7 +58,13 @@ export interface StepEvents {
  * Pushes the marble out of a wall box if overlapping, and reflects its velocity.
  * Returns the normal impact speed (>0 if it was moving into the wall).
  */
-export function collideRect(s: MarbleState, r: Rect, radius: number, restitution: number): number {
+export function collideRect(
+  s: MarbleState,
+  r: Rect,
+  radius: number,
+  restitution: number,
+  normalOut?: { x: number; z: number },
+): number {
   const minX = r.x - r.w / 2;
   const maxX = r.x + r.w / 2;
   const minZ = r.z - r.d / 2;
@@ -94,6 +103,10 @@ export function collideRect(s: MarbleState, r: Rect, radius: number, restitution
   if (vn < 0) {
     s.vx -= (1 + restitution) * vn * nx;
     s.vz -= (1 + restitution) * vn * nz;
+    if (normalOut) {
+      normalOut.x = nx;
+      normalOut.z = nz;
+    }
     return -vn;
   }
   return 0;
@@ -151,10 +164,15 @@ export function stepMarble(
   s.z += s.vz * dt;
 
   // Two passes so a marble wedged into a corner settles against both walls.
+  const n = { x: 0, z: 0 };
   for (let pass = 0; pass < 2; pass++) {
     for (const w of walls) {
-      const imp = collideRect(s, w, p.radius, p.restitution);
-      if (imp > events.impact) events.impact = imp;
+      const imp = collideRect(s, w, p.radius, p.restitution, n);
+      if (imp > events.impact) {
+        events.impact = imp;
+        events.impactNx = n.x;
+        events.impactNz = n.z;
+      }
     }
   }
 }
@@ -180,7 +198,7 @@ export class MarbleSim {
   }
 
   update(dt: number, tiltX: number, tiltZ: number): StepEvents {
-    const events: StepEvents = { impact: 0, fellInto: -1 };
+    const events: StepEvents = { impact: 0, impactNx: 0, impactNz: 0, fellInto: -1 };
     // Clamp huge frame gaps (tab switches) so the marble doesn't teleport.
     this.accumulator += Math.min(dt, 0.1);
     while (this.accumulator >= this.params.fixedStep) {

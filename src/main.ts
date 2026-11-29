@@ -106,10 +106,23 @@ ui.pauseBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   game.togglePause();
 });
+const MUTE_KEY = "tilt-marble-maze.muted";
+try {
+  sfx.muted = localStorage.getItem(MUTE_KEY) === "1";
+} catch {
+  /* storage unavailable */
+}
+ui.setMuted(sfx.muted);
 ui.muteBtn.addEventListener("click", (e) => {
   e.stopPropagation();
+  sfx.unlock();
   sfx.muted = !sfx.muted;
   ui.setMuted(sfx.muted);
+  try {
+    localStorage.setItem(MUTE_KEY, sfx.muted ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
 });
 ui.levelBtn.addEventListener("click", (e) => {
   e.stopPropagation();
