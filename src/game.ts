@@ -1200,7 +1200,11 @@ export class Game {
     this.ui.showPanel(
       "Out of time",
       `<p>${this.label} · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p><p>Shortcut: tilt hard, then ease off before corners.</p>`,
-      [{ label: "Try again", primary: true, onClick: () => this.restart() }],
+      [
+        { label: "Try again", primary: true, onClick: () => this.restart() },
+        { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
+        { label: "Main menu", onClick: () => this.leaveTo(this.onMenu) },
+      ],
     );
   }
 
@@ -1211,6 +1215,11 @@ export class Game {
   /** Debug only: let the autopilot drive until the level ends. */
   debugAutopilot(on: boolean): void {
     this.autopilot = on && this.layout ? new Autopilot(this.layout) : null;
+  }
+
+  /** Debug only: put the marble somewhere (board coordinates), at rest. */
+  debugTeleport(x: number, z: number): void {
+    if (this.sim) this.sim.state = { x, z, vx: 0, vz: 0 };
   }
 
   debugSnapshot() {

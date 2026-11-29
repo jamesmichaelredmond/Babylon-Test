@@ -185,6 +185,7 @@ window.addEventListener("keydown", (e) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) game.pause();
+  sfx.setBackground(document.hidden);
 });
 
 function showSettings(back: () => void): void {
@@ -272,6 +273,7 @@ if (new URLSearchParams(location.search).has("debug")) {
     clearTilt: () => (input.override = null),
     start: (level: number) => startAt(level),
     daily: () => game.startDaily(dailyId()),
+    teleport: (x: number, z: number) => game.debugTeleport(x, z),
     autopilot: (on = true) => game.debugAutopilot(on),
   };
 }

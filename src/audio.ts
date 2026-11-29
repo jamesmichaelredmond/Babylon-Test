@@ -79,6 +79,17 @@ export class Sfx {
     src.start();
   }
 
+  /** Silence everything while the app is in the background (and resume after). */
+  setBackground(hidden: boolean): void {
+    if (!this.ctx) return;
+    try {
+      if (hidden) void this.ctx.suspend();
+      else void this.ctx.resume();
+    } catch {
+      /* ignore */
+    }
+  }
+
   /** Call every frame with the marble's speed (0 when it isn't rolling on the board). */
   roll(speed: number): void {
     if (!this.ctx || !this.rollGain || !this.rollFilter) return;
