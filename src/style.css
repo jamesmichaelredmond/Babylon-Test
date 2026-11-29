@@ -447,3 +447,37 @@ button.icon {
 .level-tile.w1 { border-color: rgba(216, 210, 200, 0.35); }
 .level-tile.w2 { border-color: rgba(143, 211, 244, 0.4); }
 .level-tile.w3 { border-color: rgba(125, 140, 255, 0.45); }
+
+#hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 80px);
+  transform: translateX(-50%);
+  background: rgba(61, 220, 132, 0.95);
+  color: #0b1f12;
+  font-weight: 700;
+  padding: 12px 20px;
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+  white-space: nowrap;
+}
+
+#hint.show {
+  opacity: 1;
+  animation: nudge 1.4s ease-in-out infinite;
+}
+
+@keyframes nudge {
+  0%,
+  100% {
+    transform: translateX(-50%);
+  }
+  25% {
+    transform: translateX(calc(-50% - 10px)) rotate(-2deg);
+  }
+  75% {
+    transform: translateX(calc(-50% + 10px)) rotate(2deg);
+  }
+}

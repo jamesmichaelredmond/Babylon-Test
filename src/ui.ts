@@ -40,6 +40,7 @@ export class Ui {
   readonly levelBtn = $<HTMLButtonElement>("btn-level");
   private toastEl = $("toast");
   private bannerEl = $("banner");
+  private hintEl = $("hint");
   private toastTimer = 0;
   private lastSecond = -1;
 
@@ -83,6 +84,15 @@ export class Ui {
     this.bannerEl.classList.remove("show");
     void this.bannerEl.offsetWidth; // restart the CSS animation
     this.bannerEl.classList.add("show");
+  }
+
+  /** First-play hint ("drag to tilt"), worded for touch or keyboard. */
+  hint(show: boolean): void {
+    if (show) {
+      const touch = matchMedia("(pointer: coarse)").matches;
+      this.hintEl.textContent = touch ? "👆 Drag anywhere to tilt the board" : "⌨️ Arrow keys / WASD, or click and drag";
+    }
+    this.hintEl.classList.toggle("show", show);
   }
 
   popGems(): void {

@@ -159,6 +159,15 @@ game.onLevels = () => showLevels();
 showTitle();
 checkOrientation();
 
+// Offline play: cache the game after the first visit (production builds only).
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register(`sw.js?v=${__BUILD_ID__}`).catch(() => {
+      /* offline support is optional */
+    });
+  });
+}
+
 // Hooks for automated browser tests: ?debug exposes a small API on window.
 if (new URLSearchParams(location.search).has("debug")) {
   (window as unknown as Record<string, unknown>).__maze = {

@@ -74,6 +74,11 @@ export class Game {
   collected: boolean[] = [];
   goalOpen = true;
   private lastLockedHint = 0;
+  /** Deepest the marble got into a hole's lip on the current pass (0 = not near one). */
+  private lipDepth = 0;
+  private lastCloseCall = -10;
+  /** First-ever play: show how to tilt until the player does. */
+  private hintActive = false;
   private goalLight: PointLight;
   private confetti: ParticleSystem;
   private dust: ParticleSystem;
@@ -498,6 +503,8 @@ export class Game {
     } else {
       this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`);
     }
+    this.hintActive = this.level === 1 && this.progress.best[1] === undefined;
+    if (this.hintActive) setTimeout(() => this.hintActive && this.ui.hint(true), 1200);
     const best = this.progress.best[this.level];
     if (this.ghost && best !== undefined) setTimeout(() => this.ui.toast(`👻 Racing your best: ${formatTime(best)}s`, 2200), 1500);
   }
@@ -618,6 +625,29 @@ export class Game {
     this.emitAt(this.confetti, p.x, 0.3, p.z, count);
   }
 
+  /**
+   * "Close call!": the marble got well into a hole's lip (being pulled in) and escaped. Measured
+   * as how deep inside the lip it got, so a graze doesn't count but a real wobble does.
+   */
+  private checkCloseCall(x: number, z: number): void {
+    let depth = 0;
+    for (const h of this.layout.holes) {
+      const lip = h.radius + DEFAULT_PARAMS.radius * 0.35;
+      const d = Math.hypot(h.x - x, h.z - z);
+      if (d < lip) depth = Math.max(depth, (lip - d) / lip);
+    }
+    if (depth > 0) {
+      this.lipDepth = Math.max(this.lipDepth, depth);
+      return;
+    }
+    if (this.lipDepth > 0.25 && this.elapsed - this.lastCloseCall > 4) {
+      this.lastCloseCall = this.elapsed;
+      this.ui.toast(this.lipDepth > 0.38 ? "😮 Whoa, close call!" : "Close call!", 1200);
+      this.vibrate(10);
+    }
+    this.lipDepth = 0;
+  }
+
   /** Ghost marble follows the saved best run in level time, then fades at its finish. */
   private placeGhost(): void {
     if (!this.ghost) return;
@@ -708,6 +738,8 @@ export class Game {
   /** Stop the current run and hand over to a menu. */
   private leaveTo(go: () => void): void {
     this.autopilot = null;
+    this.hintActive = false;
+    this.ui.hint(false);
     this.ui.showHud(false);
     this.showPreview(this.level);
     go();
@@ -805,6 +837,10 @@ export class Game {
     // Board tilt follows input only while playing; otherwise eases back to level.
     const want =
       this.phase !== "playing" ? { x: 0, z: 0 } : this.autopilot ? this.autopilot.tilt(this.sim.state) : this.input.read();
+    if (this.hintActive && Math.hypot(want.x, want.z) > 0.2) {
+      this.hintActive = false;
+      this.ui.hint(false);
+    }
     const k = 1 - Math.exp(-TILT_RESPONSE * dt);
     this.tilt.x += (want.x * MAX_TILT - this.tilt.x) * k;
     this.tilt.z += (want.z * MAX_TILT - this.tilt.z) * k;
@@ -851,11 +887,13 @@ export class Game {
           this.fallFrom = { x: s.x, z: s.z };
           this.fallHole = { x: h.x, z: h.z };
           this.falls++;
+          this.lipDepth = 0;
           this.sfx.fall();
           this.vibrate(60);
           this.shake = 0.12;
           this.setPhase("falling");
         } else {
+          this.checkCloseCall(s.x, s.z);
           this.layout.gems.forEach((gem, i) => {
             if (!this.collected[i] && Math.hypot(gem.x - s.x, gem.z - s.z) < PICKUP_RADIUS) this.collectGem(i);
           });
@@ -965,9 +1003,25 @@ export class Game {
         { label: "Next level", primary: true, onClick: () => this.startLevel(this.level + 1) },
         { label: w.stars < 3 ? "Retry for ★★★" : "Replay", onClick: () => this.startLevel(this.level) },
         { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
+        { label: "Share", onClick: () => void this.share(w.time, w.stars) },
       ],
       "win",
     );
+  }
+
+  private async share(time: number, stars: number): Promise<void> {
+    const url = location.href.split("?")[0].split("#")[0];
+    const text = `Tilt Marble Maze · Level ${this.level} (${this.world.name}) ${"★".repeat(stars)}${"☆".repeat(3 - stars)} in ${formatTime(time)}s. Beat that:`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Tilt Marble Maze", text, url });
+        return;
+      }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      this.ui.toast("Copied to clipboard");
+    } catch {
+      /* share sheet dismissed */
+    }
   }
 
   private timeOut(): void {
