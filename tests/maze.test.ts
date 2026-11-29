@@ -69,8 +69,8 @@ describe("generateMaze", () => {
       for (const cell of maze.solution) {
         const c = cellCenter(cell, maze.cols, maze.rows, maze.cellSize);
         for (const h of maze.holes) {
-          // Hole must be at least one full cell away from every solution cell center.
-          expect(Math.hypot(h.x - c.x, h.z - c.z)).toBeGreaterThanOrEqual(maze.cellSize - 1e-9);
+          // Hole is in a different cell from every solution cell (at most shifted within its own cell).
+          expect(Math.hypot(h.x - c.x, h.z - c.z)).toBeGreaterThanOrEqual(maze.cellSize * 0.75);
         }
       }
     }
@@ -89,6 +89,37 @@ describe("generateMaze", () => {
     for (const w of maze.walls) {
       expect(Math.abs(w.x) + w.w / 2).toBeLessThanOrEqual(maze.width / 2 + 1e-9);
       expect(Math.abs(w.z) + w.d / 2).toBeLessThanOrEqual(maze.depth / 2 + 1e-9);
+    }
+  });
+});
+
+describe("hole placement", () => {
+  it("never overlaps a wall and pushes dead-end holes away from the opening", () => {
+    for (let level = 1; level <= 12; level++) {
+      const cfg = levelConfig(level);
+      const maze = generateMaze(cfg.cols, cfg.rows, cfg.holeCount, cfg.seed);
+      for (const h of maze.holes) {
+        for (const w of maze.walls) {
+          const qx = Math.max(w.x - w.w / 2, Math.min(h.x, w.x + w.w / 2));
+          const qz = Math.max(w.z - w.d / 2, Math.min(h.z, w.z + w.d / 2));
+          expect(Math.hypot(h.x - qx, h.z - qz)).toBeGreaterThanOrEqual(h.radius);
+        }
+        // Which cell is it in, and is that a dead end?
+        const col = Math.round(h.x / maze.cellSize + (maze.cols - 1) / 2);
+        const row = Math.round((maze.rows - 1) / 2 - h.z / maze.cellSize);
+        const c = cellCenter({ col, row }, maze.cols, maze.rows, maze.cellSize);
+        const p = maze.passages[row][col];
+        const openings = [N, E, S, W].filter((b) => p & b).length;
+        const offset = Math.hypot(h.x - c.x, h.z - c.z);
+        if (openings === 1) {
+          expect(offset).toBeGreaterThan(0.2);
+          // Moving the hole toward the opening would bring it closer to the opening's edge.
+          const toward = p & N ? { x: 0, z: 1 } : p & S ? { x: 0, z: -1 } : p & E ? { x: 1, z: 0 } : { x: -1, z: 0 };
+          expect((h.x - c.x) * toward.x + (h.z - c.z) * toward.z).toBeLessThan(0);
+        } else {
+          expect(offset).toBeLessThan(1e-9);
+        }
+      }
     }
   });
 });

@@ -22,6 +22,7 @@ import { GlowLayer } from "@babylonjs/core/Layers/glowLayer";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import "@babylonjs/core/Particles/particleSystemComponent";
 
+import { fitCamera } from "./camera-fit";
 import { cellCenter, generateMaze, levelConfig, type MazeLayout } from "./maze";
 import { DEFAULT_PARAMS, MarbleSim } from "./physics";
 import type { TiltInput } from "./input";
@@ -34,6 +35,11 @@ export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeo
 const MAX_TILT = (14 * Math.PI) / 180;
 const TILT_RESPONSE = 12; // higher = snappier board
 const WALL_HEIGHT = 0.7;
+const BOARD_MARGIN = 0.8;
+/** Camera looks at the board from the player's side (-z), tipped 24 degrees off straight down. */
+const CAMERA_ALPHA = -Math.PI / 2;
+const CAMERA_BETA = 0.42;
+const BASE_THICKNESS = 0.5;
 const GOAL_RADIUS = 0.55;
 const DROP_TIME = 0.55;
 const FALL_TIME = 0.6;
@@ -91,7 +97,7 @@ export class Game {
     this.scene.clearColor = new Color4(0.07, 0.09, 0.13, 1);
     this.scene.ambientColor = new Color3(0.25, 0.25, 0.28);
 
-    this.camera = new ArcRotateCamera("cam", -Math.PI / 2, 0.42, 20, Vector3.Zero(), this.scene);
+    this.camera = new ArcRotateCamera("cam", CAMERA_ALPHA, CAMERA_BETA, 20, Vector3.Zero(), this.scene);
     this.camera.fov = 0.75;
     this.camera.minZ = 0.1;
 
@@ -323,13 +329,13 @@ export class Game {
     this.elapsed = 0;
     this.falls = 0;
     this.tilt = { x: 0, z: 0 };
-    this.fitCamera();
     this.input.releaseAll();
     this.input.calibrate();
     this.ui.hidePanel();
     this.ui.showHud(true);
     this.ui.showLevelButton(true);
     this.updateHud();
+    this.fitCamera(); // after the HUD is visible so its height is measured
     this.setPhase("dropping");
   }
 
@@ -352,9 +358,9 @@ export class Game {
     this.levelRoot = root;
 
     // Base slab with a rim around the maze.
-    const margin = 0.8;
-    const base = CreateBox("base", { width: L.width + margin, depth: L.depth + margin, height: 0.5 }, this.scene);
-    base.position.y = -0.25;
+    const margin = BOARD_MARGIN;
+    const base = CreateBox("base", { width: L.width + margin, depth: L.depth + margin, height: BASE_THICKNESS }, this.scene);
+    base.position.y = -BASE_THICKNESS / 2;
     base.parent = root;
     base.material = this.mats.floor;
     (this.mats.floor.diffuseTexture as DynamicTexture).uScale = (L.width + margin) / 6;
@@ -419,20 +425,33 @@ export class Game {
     const canvas = this.engine.getRenderingCanvas()!;
     const cw = canvas.clientWidth || window.innerWidth;
     const ch = canvas.clientHeight || window.innerHeight;
-    const aspect = cw / Math.max(1, ch);
-    const halfW = (L.width + 1.2) / 2;
-    const halfD = (L.depth + 1.2) / 2;
-    const tanV = Math.tan(this.camera.fov / 2);
-    // Vertical space lost to the HUD bar.
-    const hudFrac = 0.1;
-    // Extra room because a full tilt swings the near edge toward the camera.
-    const tiltRoom = 1 + Math.sin(MAX_TILT) * 0.9;
-    const rV = (halfD * 1.06 * tiltRoom) / (tanV * (1 - hudFrac)) + WALL_HEIGHT;
-    // Sideways tilt barely changes the board's on-screen width; perspective on the near edge does.
-    const rH = (halfW * 1.1) / (tanV * aspect) + WALL_HEIGHT;
-    this.camera.radius = Math.max(rV, rH);
-    // Nudge the target so the board sits a little below the HUD.
-    this.camera.target = new Vector3(0, 0, halfD * 0.04);
+    // Keep the board clear of the HUD bar (measured when visible, so the title screen matches).
+    const hud = document.getElementById("hud");
+    const hudPx = Math.max(64, hud && !hud.classList.contains("hidden") ? hud.getBoundingClientRect().height : 0);
+    const edgePx = 10;
+    const fit = fitCamera({
+      halfW: (L.width + BOARD_MARGIN) / 2,
+      halfD: (L.depth + BOARD_MARGIN) / 2,
+      yMin: -BASE_THICKNESS,
+      yMax: WALL_HEIGHT,
+      maxTilt: MAX_TILT,
+      alpha: CAMERA_ALPHA,
+      beta: CAMERA_BETA,
+      fov: this.camera.fov,
+      aspect: cw / Math.max(1, ch),
+      safe: {
+        left: -1 + (2 * edgePx) / cw,
+        right: 1 - (2 * edgePx) / cw,
+        bottom: -1 + (2 * edgePx) / ch,
+        top: 1 - (2 * (hudPx + 4)) / ch,
+      },
+    });
+    // Order matters: assigning a new target keeps the camera where it is and recomputes
+    // alpha/beta/radius from that position, so set the target first, then the angles and distance.
+    this.camera.target = new Vector3(0, 0, fit.targetZ);
+    this.camera.alpha = CAMERA_ALPHA;
+    this.camera.beta = CAMERA_BETA;
+    this.camera.radius = fit.radius;
   }
 
   /* ------------------------------------------------------------------ state */
@@ -672,6 +691,7 @@ export class Game {
       marble: this.sim ? { ...this.sim.state } : null,
       solution: this.layout ? this.layout.solution.map(toWorld) : [],
       holes: this.layout ? this.layout.holes : [],
+      camera: { radius: this.camera.radius, alpha: this.camera.alpha, beta: this.camera.beta, fov: this.camera.fov, targetZ: this.camera.target.z },
     };
   }
 }

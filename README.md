@@ -5,6 +5,7 @@ A Babylon.js + TypeScript take on the classic wooden labyrinth game. Tilt the bo
 - **Desktop:** arrow keys / WASD, or click and drag
 - **Phone:** drag anywhere, or tap **Use motion control** and tilt the phone (the 📱 button re-levels to however you're holding it)
 - **Esc / P** pauses; **Enter / Space** hits the highlighted button
+- Phones play in portrait. Android locks rotation (and goes fullscreen) when you tap Play; iOS can't be locked from a web page, so the game pauses if the phone turns sideways. Rotation Lock in Control Center avoids that.
 
 Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Mazes grow and gain holes as you go. Holes are never placed on the solution path, so every level is always beatable. Best times and the furthest level reached are saved in the browser.
 
@@ -32,6 +33,7 @@ To test on a phone on the same Wi-Fi: `npm run dev -- --host`, then open the pri
 | --- | --- |
 | `src/maze.ts` | Seeded maze carving (recursive backtracker), BFS solution path, wall boxes, hole placement, difficulty curve |
 | `src/physics.ts` | Custom fixed-step marble physics: rolling-sphere acceleration from tilt, circle-vs-box wall collisions, hole lips |
+| `src/camera-fit.ts` | Picks the closest camera distance that keeps every board corner on screen at every reachable tilt |
 | `src/game.ts` | Babylon scene, procedural textures, level meshes, camera framing, game states (drop, play, fall, win, timeout, pause) |
 | `src/input.ts` | Keyboard, drag, and device-orientation tilt input |
 | `src/audio.ts` | Synthesized sound effects (no audio files) |

@@ -16,7 +16,7 @@ export interface MarbleState {
 
 export interface PhysicsParams {
   radius: number;
-  /** Gravity in world units / s^2. Tuned for feel, not realism (cells are 2 units wide). */
+  /** Gravity in world units / s^2. Tuned for feel, not realism (cells are 2.5 units wide). */
   gravity: number;
   /** Fraction of velocity lost per second to rolling resistance. */
   rollingDrag: number;
@@ -29,10 +29,10 @@ export interface PhysicsParams {
 
 export const DEFAULT_PARAMS: PhysicsParams = {
   radius: 0.42,
-  gravity: 38,
+  gravity: 46,
   rollingDrag: 0.55,
   restitution: 0.35,
-  maxSpeed: 11,
+  maxSpeed: 13,
   fixedStep: 1 / 240,
 };
 

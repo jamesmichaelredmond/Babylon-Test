@@ -224,3 +224,46 @@ button.icon {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+#rotate {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  background: rgba(10, 12, 18, 0.96);
+}
+
+#rotate p {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+#rotate small {
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.rotate-icon {
+  font-size: 56px;
+  animation: turn 1.6s ease-in-out infinite;
+}
+
+@keyframes turn {
+  0%,
+  20% {
+    transform: rotate(-90deg);
+  }
+  60%,
+  100% {
+    transform: rotate(0deg);
+  }
+}

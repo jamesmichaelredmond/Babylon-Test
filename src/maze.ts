@@ -185,7 +185,8 @@ export interface LevelConfig {
 /** Difficulty curve: the maze grows and gains holes each level. */
 export function levelConfig(level: number, seedBase = 1337): LevelConfig {
   const l = Math.max(1, Math.floor(level));
-  const cols = Math.min(4 + l, 11);
+  // Capped narrower than tall so big levels still read well on a portrait phone.
+  const cols = Math.min(4 + l, 8);
   const rows = Math.min(5 + l, 13);
   const holeCount = Math.min(l === 1 ? 2 : 2 + Math.floor(l * 1.5), Math.floor((cols * rows) / 4));
   const cells = cols * rows;
@@ -193,9 +194,35 @@ export function levelConfig(level: number, seedBase = 1337): LevelConfig {
   return { cols, rows, holeCount, timeLimit, seed: seedBase + l * 7919 };
 }
 
-export const CELL_SIZE = 2;
+/** Cell pitch. Corridors are CELL_SIZE - WALL_THICKNESS wide, roughly 2.6 marble widths. */
+export const CELL_SIZE = 2.5;
 export const WALL_THICKNESS = 0.3;
 export const HOLE_RADIUS = 0.6;
+
+/**
+ * A hole sits in the middle of its cell, except in a dead end, where it's pushed toward the
+ * closed end so it's as far as possible from the corridor the marble came along.
+ */
+export function placeHole(
+  cell: Cell,
+  passages: number[][],
+  cols: number,
+  rows: number,
+  cellSize: number,
+  wallThickness: number,
+  holeRadius: number,
+): Hole {
+  const center = cellCenter(cell, cols, rows, cellSize);
+  const open = DIRS.filter((d) => passages[cell.row][cell.col] & d.bit);
+  if (open.length === 1) {
+    const d = open[0];
+    const shift = Math.max(0, cellSize / 2 - wallThickness / 2 - holeRadius - 0.05);
+    // Move opposite the opening. Rows grow toward -z, so a row step of +1 is -z in world space.
+    center.x -= d.dc * shift;
+    center.z += d.dr * shift;
+  }
+  return { x: center.x, z: center.z, radius: holeRadius };
+}
 
 /** Builds a complete, solvable level layout. */
 export function generateMaze(
@@ -246,8 +273,7 @@ export function generateMaze(
       idx++;
     }
     const { cell } = candidates.splice(idx, 1)[0];
-    const center = cellCenter(cell, cols, rows, cellSize);
-    holes.push({ x: center.x, z: center.z, radius: holeRadius });
+    holes.push(placeHole(cell, passages, cols, rows, cellSize, wallThickness, holeRadius));
   }
 
   return {

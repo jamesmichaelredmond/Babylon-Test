@@ -11,9 +11,47 @@ const sfx = new Sfx();
 const game = new Game(canvas, ui, input, sfx);
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
+const isPhone = isTouch && Math.min(screen.width, screen.height) < 600;
+const isIOS =
+  /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+/**
+ * Keep phones in portrait. Android allows a real lock (it needs fullscreen, which also hides the
+ * browser bars). iOS has no web API for it, so the landscape guard below pauses the game instead.
+ */
+async function lockPortrait(): Promise<void> {
+  if (!isPhone) return;
+  try {
+    if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    }
+  } catch {
+    /* not allowed (iOS) */
+  }
+  try {
+    const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    await orientation.lock?.("portrait");
+  } catch {
+    /* not supported */
+  }
+}
+
+const rotateEl = document.getElementById("rotate")!;
+const landscape = matchMedia("(orientation: landscape)");
+function checkOrientation(): void {
+  const blocked = isPhone && landscape.matches;
+  rotateEl.classList.toggle("hidden", !blocked);
+  if (blocked) {
+    game.pause();
+    input.releaseAll();
+  }
+}
+landscape.addEventListener("change", checkOrientation);
+window.addEventListener("resize", checkOrientation);
 
 function startAt(level: number) {
   sfx.unlock();
+  void lockPortrait();
   game.startLevel(level);
 }
 
@@ -24,7 +62,9 @@ async function toggleMotion(): Promise<boolean> {
     return false;
   }
   const ok = await input.enableMotion();
-  ui.toast(ok ? "Motion control on: tilt your phone" : "Motion control isn't available here. Drag to tilt.");
+  if (!ok) ui.toast("Motion control isn't available here. Drag to tilt.");
+  else if (isIOS) ui.toast("Motion on. Tip: turn on Rotation Lock in Control Center", 3200);
+  else ui.toast("Motion control on: tilt your phone");
   return ok;
 }
 
@@ -95,6 +135,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 showTitle();
+checkOrientation();
 
 // Hooks for automated browser tests: ?debug exposes a small API on window.
 if (new URLSearchParams(location.search).has("debug")) {
