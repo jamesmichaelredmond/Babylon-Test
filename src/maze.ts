@@ -60,6 +60,12 @@ export interface Gem {
   detour: boolean;
 }
 
+/**
+ * Bump when generation changes so layouts differ: saved ghosts are keyed by it, so an old ghost
+ * is never replayed on a new layout.
+ */
+export const MAZE_VERSION = 5;
+
 export const N = 1;
 export const E = 2;
 export const S = 4;

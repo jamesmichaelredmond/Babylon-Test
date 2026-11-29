@@ -5,6 +5,8 @@
  * minute-long run is about 10 KB.
  */
 
+import { MAZE_VERSION } from "./maze";
+
 export const GHOST_HZ = 30;
 
 export class GhostRecorder {
@@ -82,7 +84,8 @@ function base64ToBytes(s: string): Uint8Array {
   return out;
 }
 
-const key = (id: number | string) => `tilt-marble-maze.ghost.v1.${id}`;
+// Keyed by maze generator version too, so a ghost never replays on a different layout.
+const key = (id: number | string) => `tilt-marble-maze.ghost.m${MAZE_VERSION}.${id}`;
 
 export function loadGhost(id: number | string): GhostPlayback | null {
   try {

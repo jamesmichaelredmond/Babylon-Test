@@ -2,48 +2,84 @@
 
 A Babylon.js + TypeScript take on the classic wooden labyrinth game. Tilt the board to collect every gold gem, which opens the green ring, then roll into it before time runs out, without dropping the marble down a hole.
 
-- **Desktop:** arrow keys / WASD, or click and drag
-- **Phone:** drag anywhere, or tap **Use motion control** and tilt the phone (the 📱 button re-levels to however you're holding it)
-- **Esc / P** pauses; **Enter / Space** hits the highlighted button
-- Phones play in portrait. Android locks rotation (and goes fullscreen) when you tap Play; iOS can't be locked from a web page, so the game pauses if the phone turns sideways. Rotation Lock in Control Center avoids that.
+**Play:** https://jamesmichaelredmond.github.io/Babylon-Test/ (works offline after the first visit, and can be added to your home screen)
 
-Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Holes sit right on the route, pushed to one side of the corridor so there's a gap to squeeze past, plus trap holes in side branches. Gems sit both on the route and at the ends of side branches, so some cost a detour; no hole is ever placed on the way to a gem. Each level adds more holes on the route and narrows the gaps. `tests/solvable.test.ts` drives an autopilot through levels 1–12 on the real physics, collecting every gem, to prove each one is beatable in time. Best times and the furthest level reached are saved in the browser.
+## How to play
+
+- **Phone:** drag anywhere to tilt, or tap **Use motion control** and tilt the phone. The 📱 button re-levels to however you're holding it.
+- **Desktop:** arrow keys / WASD, or click and drag.
+- **Esc / P** pauses; **Enter / Space** presses the highlighted button.
+
+Holes sit right on the route, pushed to one side of the corridor so there's a gap to squeeze past. Trap holes wait in side branches for overshoots. Gems sit both on the route and down side branches, so some cost a detour. Falling in sends you back to the start, but you keep your gems.
+
+## What's in it
+
+- **Four worlds, 5 levels each, then they repeat with harder laps.** Each world has its own look, physics and maze style:
+
+  | World | Levels | Twist | Maze style |
+  | --- | --- | --- | --- |
+  | Oak Workshop | 1–5 | the classic wooden board | winding corridors |
+  | Marble Hall | 6–10 | rubber walls: everything bounces | branchy, lots of junctions |
+  | Frozen Lake | 11–15 | ice: the marble slides | long straightaways |
+  | Midnight | 16–20 | dark, a spotlight rides on the marble, neon trail | loops, more than one way |
+
+  Every later lap of 20 levels narrows the gaps past holes, adds holes and gems, and tightens the clock.
+- **Stars:** clearing earns 1 star, beating 1.5× par earns 2, and beating par earns 3. Par comes from the route length, and a test proves it's reachable on every level.
+- **Level select** with stars and best times, grouped by world.
+- **Ghost racing:** your best run on each level replays as a translucent blue marble.
+- **Daily Maze:** one shared maze per day, seeded by the date. The world rotates daily.
+- **Marble skins** unlocked by total stars: Classic, Tiger's Eye, Cat's Eye, Earth, Solid Gold, Lava, Galaxy.
+- **Generative music** per world (Web Audio, no files), synthesized sound effects, and a rolling rumble that follows your speed.
+- **Game feel:** sawdust on wall hits, camera shake when you fall, gem sparkles, "Close call!" when you escape a hole's lip, level intro banners, haptics.
+- **Settings:** music, sound effects, ghost, tilt sensitivity, and graphics. Graphics quality lowers itself automatically if the frame rate drops.
+- **Phone-friendly:** portrait lock on Android (on iOS the game pauses if you rotate), keeps the screen awake while playing, pauses when backgrounded, share button.
+
+There are no image or audio assets at all. Textures, the marble skins, the music and the sounds are all generated at runtime.
 
 ## Run it
 
 ```bash
 npm install
 npm run dev        # local dev server
-npm test           # unit tests (maze generation, physics, rendering sign conventions)
+npm test           # unit + simulation tests
 npm run build      # typecheck + production build into dist/
 npm run preview    # serve the production build
 ```
 
-To test on a phone on the same Wi-Fi: `npm run dev -- --host`, then open the printed network URL. Motion control needs HTTPS on iOS, so use the deployed site (or a tunnel) for that.
+To test on a phone on the same Wi-Fi, run `npm run dev -- --host` and open the network URL. Motion control needs HTTPS on iOS, so use the deployed site for that.
 
 ## Deploy
 
-**GitHub Pages (set up):** every push to `main` runs `.github/workflows/deploy-pages.yml`, which tests, builds, and publishes to https://jamesmichaelredmond.github.io/Babylon-Test/. One-time setting: repo **Settings → Pages → Source: GitHub Actions**.
-
-**Elsewhere:** it's a static Vite site with no server. On Vercel, import the repo with the **Vite** preset (build `npm run build`, output `dist`). Any static host works the same way.
+Every push to `main` runs `.github/workflows/deploy-pages.yml`, which tests, builds and publishes to GitHub Pages. That needs the one-time setting **Settings → Pages → Source: GitHub Actions**. It's a static site, so any static host works too.
 
 ## How it's put together
 
 | File | What it does |
 | --- | --- |
-| `src/maze.ts` | Seeded maze carving (recursive backtracker), BFS solution path, wall boxes, hole placement, difficulty curve |
-| `src/physics.ts` | Custom fixed-step marble physics: rolling-sphere acceleration from tilt, circle-vs-box wall collisions, hole lips |
-| `src/camera-fit.ts` | Picks the closest camera distance that keeps every board corner on screen at every reachable tilt |
-| `src/autopilot.ts` | Steers the marble along the route and around holes (tests and `?debug` only) |
-| `src/game.ts` | Babylon scene, procedural textures, level meshes, camera framing, game states (drop, play, fall, win, timeout, pause) |
-| `src/input.ts` | Keyboard, drag, and device-orientation tilt input |
-| `src/audio.ts` | Synthesized sound effects (no audio files) |
-| `src/ui.ts`, `src/style.css` | HUD and menus |
+| `src/maze.ts` | Seeded maze carving in four styles, BFS routes, wall boxes, hole/gem placement, the gem tour, difficulty curve, daily mazes |
+| `src/physics.ts` | Fixed-step marble physics: rolling-sphere acceleration from tilt, circle-vs-box wall collisions, hole lips |
+| `src/worlds.ts` / `src/themes.ts` | World physics and twists / procedural textures and lighting per world |
+| `src/game.ts` | Babylon scene, level meshes, game states, effects, ghosts, stars, adaptive quality |
+| `src/camera-fit.ts` | The closest camera distance that keeps every board corner on screen at every tilt |
+| `src/autopilot.ts` | Steers the marble along the gem tour and around holes (tests and `?debug` only) |
+| `src/scoring.ts` | Par times and stars |
+| `src/ghost.ts` | Recording and replaying best runs (30 Hz, centimetre Int16, ~10 KB per minute) |
+| `src/skins.ts` | Marble skin painters and unlock thresholds |
+| `src/music.ts` / `src/audio.ts` | Generative music / sound effects and rolling sound |
+| `src/input.ts` | Keyboard, drag and device-orientation input |
+| `src/ui.ts`, `src/main.ts`, `src/style.css` | HUD, menus, settings, level select, marbles, wake lock, service worker registration |
+| `public/sw.js` | Offline cache, versioned per build |
 
-The physics runs on a flat board with tilted gravity, while the renderer rotates the board to match. This avoids the tunneling and jitter you get from tilting a real physics body under a fast marble. `tests/visual-tilt.test.ts` pins down Babylon's rotation signs so the picture always matches the physics.
+The physics runs on a flat board with tilted gravity, and the renderer rotates the board to match. This avoids the tunnelling and jitter you get from tilting a real physics body under a fast marble.
 
-There are no external assets: wood grain, the marble's stripes, holes and confetti are all drawn to canvas textures at runtime.
+## Tests
 
-## Testing notes
+`npm test` runs 80+ tests, including simulations that play the game with an autopilot using the real physics and the same tilt smoothing as the game:
 
-`?debug` in the URL exposes `window.__maze` (`snapshot()`, `setTilt(x, z)`, `clearTilt()`, `start(level)`, `autopilot(on)`). This lets automated browser tests drive the marble along the solution path and confirm levels can be cleared.
+- **Every level is beatable:** levels 1–40 plus 41, 45, 50 and 60, with each world's physics. The autopilot collects every gem, never falls, and finishes inside 80% of the time limit. A month of daily mazes is checked the same way.
+- **3 stars is achievable** on every level of the first lap.
+- **Generation rules:** route holes only in plain corridor cells, no trap hole anywhere on the gem tour, gems never in a hole's cell, each maze style has its intended shape.
+- **Camera framing** is checked against Babylon's real camera at every tilt on phone, tablet and desktop shapes. Nothing comes inside the near clipping plane.
+- **Rendering signs:** the board tilt and marble roll directions match the physics.
+
+`?debug` in the URL exposes `window.__maze` with `snapshot()`, `setTilt(x, z)`, `clearTilt()`, `start(level)`, `daily()`, `autopilot(on)` and `teleport(x, z)`, for driving the game from browser automation.
