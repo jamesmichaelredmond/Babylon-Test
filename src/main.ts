@@ -62,6 +62,28 @@ async function lockPortrait(): Promise<void> {
   }
 }
 
+/**
+ * Keep the screen on while playing: with motion control nobody touches the screen, so phones
+ * would otherwise dim and lock mid-level. Released in menus; re-acquired after the app returns
+ * from the background (browsers drop the lock when hidden).
+ */
+let wakeLock: WakeLockSentinel | null = null;
+let wantAwake = false;
+async function keepAwake(on: boolean): Promise<void> {
+  wantAwake = on;
+  try {
+    if (on && !wakeLock && "wakeLock" in navigator) {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => (wakeLock = null));
+    } else if (!on && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch {
+    /* not supported or not allowed right now */
+  }
+}
+
 const rotateEl = document.getElementById("rotate")!;
 const landscape = matchMedia("(orientation: landscape)");
 function checkOrientation(): void {
@@ -78,6 +100,7 @@ window.addEventListener("resize", checkOrientation);
 function startAt(level: number) {
   sfx.unlock();
   void lockPortrait();
+  void keepAwake(true);
   game.startLevel(level);
 }
 
@@ -115,6 +138,7 @@ function showTitle() {
     onClick: () => {
       sfx.unlock();
       void lockPortrait();
+      void keepAwake(true);
       game.startDaily(today);
     },
   });
@@ -132,6 +156,7 @@ function showTitle() {
     });
   }
   ui.showHud(false);
+  void keepAwake(false);
   game.showPreview(saved);
   const stars = game.totalStars;
   ui.showPanel(
@@ -186,6 +211,7 @@ window.addEventListener("keydown", (e) => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) game.pause();
   sfx.setBackground(document.hidden);
+  if (!document.hidden && wantAwake) void keepAwake(true);
 });
 
 function showSettings(back: () => void): void {
@@ -246,6 +272,7 @@ function showMarbles(): void {
 
 function showLevels() {
   ui.showHud(false);
+  void keepAwake(false);
   ui.showLevelSelect(game.levelList(), game.totalStars, (n) => startAt(n), () => showTitle());
 }
 

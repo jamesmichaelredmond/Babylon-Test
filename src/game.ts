@@ -983,7 +983,10 @@ export class Game {
             const r0 = DEFAULT_PARAMS.radius;
             this.emitAt(this.dust, s.x - ev.impactNx * r0, 0.15, s.z - ev.impactNz * r0, Math.min(24, Math.round(ev.impact * 2.5)));
           }
-          if (ev.impact > 6) this.shake = Math.max(this.shake, 0.04 * Math.min(1, (ev.impact - 6) / 6));
+          if (ev.impact > 6) {
+            this.shake = Math.max(this.shake, 0.04 * Math.min(1, (ev.impact - 6) / 6));
+            this.vibrate(8);
+          }
         }
 
         this.timeLeft -= dt;
