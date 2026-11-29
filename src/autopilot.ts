@@ -2,7 +2,7 @@
  * A simple controller that steers the marble along the solution path, sidestepping holes in the
  * way. Used to prove levels are beatable (unit tests and ?debug browser runs), not in normal play.
  */
-import { cellCenter, findPath, type Cell, type MazeLayout } from "./maze";
+import { cellCenter, tourCells, type Cell, type MazeLayout } from "./maze";
 import { DEFAULT_PARAMS, type MarbleState } from "./physics";
 
 export class Autopilot {
@@ -32,23 +32,9 @@ export class Autopilot {
    * back out), then the goal.
    */
   static tour(layout: MazeLayout): Cell[] {
-    const key = (c: Cell) => `${c.col},${c.row}`;
-    const routeIndex = new Map(layout.solution.map((c, i) => [key(c), i]));
-    const attach = (cell: Cell) => {
-      for (const step of findPath(layout.passages, cell, layout.start)) {
-        const i = routeIndex.get(key(step));
-        if (i !== undefined) return i;
-      }
-      return 0;
-    };
-    const ordered = [...layout.gems].sort((a, b) => attach(a.cell) - attach(b.cell));
-    const cells: Cell[] = [layout.start];
-    for (const target of [...ordered.map((g) => g.cell), layout.goal]) {
-      const leg = findPath(layout.passages, cells[cells.length - 1], target);
-      cells.push(...leg.slice(1));
-    }
-    return cells;
+    return tourCells(layout.passages, layout.solution, layout.start, layout.goal, layout.gems.map((g) => g.cell));
   }
+
 
   get done(): boolean {
     return this.idx >= this.waypoints.length - 1;

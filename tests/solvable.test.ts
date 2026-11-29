@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Autopilot } from "../src/autopilot";
 import { cellCenter, dailyConfig, dailyId, generateDaily, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS, type MazeLayout } from "../src/maze";
 import { MarbleSim, MAX_TILT, TILT_RESPONSE } from "../src/physics";
-import { worldFor, worldForDaily, type World } from "../src/worlds";
+import { worldFor, worldForDaily, WORLDS, type World } from "../src/worlds";
 
 function play(level: number) {
   return playMaze(generateLevel(level), levelConfig(level), worldFor(level));
@@ -71,10 +71,11 @@ describe("daily maze", () => {
       const id = dailyId(date);
       const world = worldForDaily(id);
       worlds.add(world.id);
-      const r = playMaze(generateDaily(id), dailyConfig(id), world);
+      const w = WORLDS.indexOf(world);
+      const r = playMaze(generateDaily(id, w), dailyConfig(id, w), world);
       expect(r.fell, `daily ${id} (${world.id}): fell after ${r.time.toFixed(1)}s`).toBe(false);
       expect(r.won, `daily ${id} (${world.id}): ran out of time`).toBe(true);
-      expect(r.time).toBeLessThan(dailyConfig(id).timeLimit * 0.8);
+      expect(r.time).toBeLessThan(dailyConfig(id, w).timeLimit * 0.8);
     }
     expect(worlds.size).toBe(4);
   });

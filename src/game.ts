@@ -35,7 +35,7 @@ import { formatTime, type Ui } from "./ui";
 import { loadProgress, saveProgress, totalStars, type Progress } from "./storage";
 import { parTime, starsFor } from "./scoring";
 import { GhostRecorder, loadGhost, saveGhost, type GhostPlayback } from "./ghost";
-import { isWorldStart, worldFor, worldForDaily, worldIndex, type World } from "./worlds";
+import { isWorldStart, worldFor, worldForDaily, worldIndex, WORLDS, type World } from "./worlds";
 import { Themes } from "./themes";
 import type { Music } from "./music";
 import { newlyUnlocked, skinById, type Skin } from "./skins";
@@ -111,6 +111,8 @@ export class Game {
   private fpsWindow = { frames: 0, time: 0 };
   // Off in ?debug runs (headless test browsers are slow and would always degrade), unless asked.
   private adaptive = !new URLSearchParams(location.search).has("debug") || new URLSearchParams(location.search).has("adaptive");
+  /** 0..1 progress of the new board rising into place at level start (1 = done). */
+  private boardRise = 1;
   /** Camera shake strength (decays to 0). */
   private shake = 0;
 
@@ -511,6 +513,7 @@ export class Game {
 
   /** Builds a level's board behind the title screen without starting play. */
   showPreview(level: number): void {
+    this.boardRise = 1;
     this.level = Math.max(1, level);
     this.daily = null;
     this.layout = generateLevel(this.level);
@@ -536,7 +539,9 @@ export class Game {
   /** Today's shared maze. */
   startDaily(id: number): void {
     this.daily = id;
-    this.begin(generateDaily(id), dailyConfig(id).timeLimit, worldForDaily(id));
+    const world = worldForDaily(id);
+    const w = WORLDS.indexOf(world);
+    this.begin(generateDaily(id, w), dailyConfig(id, w).timeLimit, world);
   }
 
   /** "Level 7" or "Daily Maze". */
@@ -584,6 +589,7 @@ export class Game {
     this.updateHud();
     this.fitCamera(); // after the HUD is visible so its height is measured
     this.setPhase("dropping");
+    this.boardRise = 0;
     const n = this.layout.gems.length;
     const line = `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`;
     if (this.daily !== null) {
@@ -907,6 +913,15 @@ export class Game {
       this.goalRing.rotation.y += dt * 1.6;
       this.goalRing.position.y = 0.45 + Math.sin(performance.now() / 400) * 0.08;
     }
+    // Level start: the new board rises up from below (the marble drops in as it arrives).
+    if (this.boardRise < 1) {
+      this.boardRise = Math.min(1, this.boardRise + dt / 0.55);
+      const e = 1 - Math.pow(1 - this.boardRise, 3);
+      this.board.position.y = -(1 - e) * 5;
+    } else if (this.board.position.y !== 0) {
+      this.board.position.y = 0;
+    }
+
     if (this.phase === "menu") {
       // Gentle idle wobble behind the title screen.
       const t = performance.now() / 1000;

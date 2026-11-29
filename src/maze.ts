@@ -84,32 +84,88 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** Carves a perfect maze. Returns passage bit flags per cell. */
-export function carveMaze(cols: number, rows: number, rand: () => number): number[][] {
+/**
+ * Maze styles. Each world uses one, so worlds play differently, not just look different:
+ * - "winding": recursive backtracker; long twisty corridors, few branches.
+ * - "branchy": randomized Prim's; lots of short side branches and junctions.
+ * - "straight": backtracker that prefers to keep going the same way; long straightaways.
+ * - "loops": winding, then some dead ends are knocked through to make loops (more than one way).
+ */
+export type MazeStyle = "winding" | "branchy" | "straight" | "loops";
+
+/** Carves a maze. Returns passage bit flags per cell. Every style connects every cell. */
+export function carveMaze(cols: number, rows: number, rand: () => number, style: MazeStyle = "winding"): number[][] {
   if (cols < 2 || rows < 2) throw new Error("Maze must be at least 2x2");
   const passages: number[][] = Array.from({ length: rows }, () => new Array<number>(cols).fill(0));
   const visited: boolean[][] = Array.from({ length: rows }, () => new Array<boolean>(cols).fill(false));
+  const inBounds = (c: number, r: number) => c >= 0 && c < cols && r >= 0 && r < rows;
+  const link = (a: Cell, d: (typeof DIRS)[number]) => {
+    passages[a.row][a.col] |= d.bit;
+    passages[a.row + d.dr][a.col + d.dc] |= d.opposite;
+  };
 
-  const stack: Cell[] = [{ col: 0, row: rows - 1 }];
+  if (style === "branchy") {
+    // Randomized Prim's: grow from a random frontier cell each step.
+    const frontier: { from: Cell; d: (typeof DIRS)[number] }[] = [];
+    const visit = (c: Cell) => {
+      visited[c.row][c.col] = true;
+      for (const d of DIRS) {
+        const nc = c.col + d.dc;
+        const nr = c.row + d.dr;
+        if (inBounds(nc, nr) && !visited[nr][nc]) frontier.push({ from: c, d });
+      }
+    };
+    visit({ col: 0, row: rows - 1 });
+    while (frontier.length) {
+      const i = Math.floor(rand() * frontier.length);
+      const { from, d } = frontier[i];
+      frontier[i] = frontier[frontier.length - 1];
+      frontier.pop();
+      const to = { col: from.col + d.dc, row: from.row + d.dr };
+      if (visited[to.row][to.col]) continue;
+      link(from, d);
+      visit(to);
+    }
+    return passages;
+  }
+
+  // Backtracker (winding / straight / loops).
+  const stack: { cell: Cell; lastDir: number }[] = [{ cell: { col: 0, row: rows - 1 }, lastDir: -1 }];
   visited[rows - 1][0] = true;
-
   while (stack.length > 0) {
-    const cur = stack[stack.length - 1];
-    const options = DIRS.filter((d) => {
+    const top = stack[stack.length - 1];
+    const cur = top.cell;
+    const options = DIRS.map((d, i) => ({ d, i })).filter(({ d }) => {
       const c = cur.col + d.dc;
       const r = cur.row + d.dr;
-      return c >= 0 && c < cols && r >= 0 && r < rows && !visited[r][c];
+      return inBounds(c, r) && !visited[r][c];
     });
     if (options.length === 0) {
       stack.pop();
       continue;
     }
-    const d = options[Math.floor(rand() * options.length)];
-    const next = { col: cur.col + d.dc, row: cur.row + d.dr };
-    passages[cur.row][cur.col] |= d.bit;
-    passages[next.row][next.col] |= d.opposite;
+    let pick = options[Math.floor(rand() * options.length)];
+    if (style === "straight") {
+      const same = options.find((o) => o.i === top.lastDir);
+      if (same && rand() < 0.75) pick = same;
+    }
+    const next = { col: cur.col + pick.d.dc, row: cur.row + pick.d.dr };
+    link(cur, pick.d);
     visited[next.row][next.col] = true;
-    stack.push(next);
+    stack.push({ cell: next, lastDir: pick.i });
+  }
+
+  if (style === "loops") {
+    // Braid: open a wall at roughly a third of the dead ends, creating loops.
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const p = passages[r][c];
+        const open = DIRS.filter((d) => p & d.bit).length;
+        if (open !== 1 || rand() > 0.35) continue;
+        const closed = DIRS.filter((d) => !(p & d.bit) && inBounds(c + d.dc, r + d.dr));
+        if (closed.length) link({ col: c, row: r }, closed[Math.floor(rand() * closed.length)]);
+      }
+    }
   }
   return passages;
 }
@@ -199,7 +255,11 @@ export interface LevelConfig {
   /** Seconds allowed to finish. */
   timeLimit: number;
   seed: number;
+  style: MazeStyle;
 }
+
+/** Maze style per world, in world order (Oak, Marble, Ice, Midnight). */
+export const WORLD_STYLES: MazeStyle[] = ["winding", "branchy", "straight", "loops"];
 
 /** Difficulty curve: mazes grow, more holes sit on the route, and the gaps past them narrow. */
 export function levelConfig(level: number, seedBase = 1337): LevelConfig {
@@ -217,7 +277,8 @@ export function levelConfig(level: number, seedBase = 1337): LevelConfig {
   const cells = cols * rows;
   const clock = Math.max(0.75, 1 - lap * 0.1);
   const timeLimit = Math.round((20 + cells * 0.9 + pathHoles * 2.5 + trapHoles + gems * 6) * clock);
-  return { cols, rows, pathHoles, pathOffset, trapHoles, gems, timeLimit, seed: seedBase + l * 7919 };
+  const style = WORLD_STYLES[Math.floor((l - 1) / 5) % WORLD_STYLES.length];
+  return { cols, rows, pathHoles, pathOffset, trapHoles, gems, timeLimit, seed: seedBase + l * 7919, style };
 }
 
 export const CELL_SIZE = 2.5;
@@ -253,7 +314,32 @@ export function placeHole(
   return { x: center.x, z: center.z, radius: holeRadius, onPath: false };
 }
 
+/**
+ * The guaranteed-safe tour: start, then each gem in the order its branch leaves the route
+ * (detouring in and back out), then the goal. Trap holes are never placed on these cells, and the
+ * autopilot drives exactly this tour.
+ */
+export function tourCells(passages: number[][], solution: Cell[], start: Cell, goal: Cell, gemCells: Cell[]): Cell[] {
+  const key = (c: Cell) => `${c.col},${c.row}`;
+  const routeIndex = new Map(solution.map((c, i) => [key(c), i]));
+  const attach = (cell: Cell) => {
+    for (const step of findPath(passages, cell, start)) {
+      const i = routeIndex.get(key(step));
+      if (i !== undefined) return i;
+    }
+    return 0;
+  };
+  const ordered = [...gemCells].sort((a, b) => attach(a) - attach(b));
+  const cells: Cell[] = [start];
+  for (const target of [...ordered, goal]) {
+    const leg = findPath(passages, cells[cells.length - 1], target);
+    cells.push(...leg.slice(1));
+  }
+  return cells;
+}
+
 export interface MazeOptions {
+  style?: MazeStyle;
   /** Gems to collect before the goal opens. */
   gems?: number;
   /** Holes placed in the way on straight stretches of the solution path. */
@@ -275,7 +361,7 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
   const pathOffset = Math.min(opts.pathOffset ?? 0.45, maxOffset);
 
   const rand = mulberry32(seed);
-  const passages = carveMaze(cols, rows, rand);
+  const passages = carveMaze(cols, rows, rand, opts.style ?? "winding");
   const start: Cell = { col: 0, row: rows - 1 }; // near-left corner
   const goal: Cell = { col: cols - 1, row: 0 }; // far-right corner
   const solution = findPath(passages, start, goal);
@@ -346,13 +432,13 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
   const openings = (c: Cell) => DIRS.filter((d) => passages[c.row][c.col] & d.bit).length;
   const farFromGems = (c: Cell) => gems.every((g) => Math.abs(g.cell.col - c.col) + Math.abs(g.cell.row - c.row) >= 2);
 
-  // Side-branch gems: dead ends 1-4 cells off the route, nearer ones preferred.
+  // Side-branch gems: cells 1-4 steps off the route; dead ends first (a true detour), then nearer.
   const offRoute: Cell[] = [];
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       const cell = { col: c, row: r };
       const dist = branchFrom.get(key(cell))!.dist;
-      if (dist >= 1 && dist <= 4 && openings(cell) === 1) offRoute.push(cell);
+      if (dist >= 1 && dist <= 4) offRoute.push(cell);
     }
   const shuffle = <T,>(arr: T[]) => {
     for (let k = arr.length - 1; k > 0; k--) {
@@ -361,7 +447,8 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
     }
     return arr;
   };
-  shuffle(offRoute).sort((a, b) => branchFrom.get(key(a))!.dist - branchFrom.get(key(b))!.dist);
+  const rank = (c: Cell) => (openings(c) === 1 ? 0 : 10) + branchFrom.get(key(c))!.dist;
+  shuffle(offRoute).sort((a, b) => rank(a) - rank(b));
   const detourTarget = Math.ceil(gemCount / 2);
   for (const cell of offRoute) {
     if (gems.filter((g) => g.detour).length >= detourTarget) break;
@@ -382,6 +469,10 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
     const c = cellCenter(cell, cols, rows, cellSize);
     gems.push({ x: c.x, z: c.z, cell, detour: false });
   }
+
+  // Everything on the tour through the gems stays hole-free too. (In mazes with loops the way
+  // from one gem to the next can leave the reserved branches.)
+  for (const c of tourCells(passages, solution, start, goal, gems.map((g) => g.cell))) reserved.add(key(c));
 
   // 3) Trap holes in side branches, preferring cells right next to the route, where an
   //    overshoot at a junction ends up.
@@ -437,6 +528,7 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
 export function generateLevel(level: number): MazeLayout {
   const cfg = levelConfig(level);
   return generateMaze(cfg.cols, cfg.rows, cfg.trapHoles, cfg.seed, {
+    style: cfg.style,
     gems: cfg.gems,
     pathHoles: cfg.pathHoles,
     pathOffset: cfg.pathOffset,
@@ -449,14 +541,15 @@ export function dailyId(date = new Date()): number {
 }
 
 /** The daily maze: mid-game difficulty, same layout for everyone on a given date. */
-export function dailyConfig(id: number): LevelConfig {
+export function dailyConfig(id: number, worldIdx = 0): LevelConfig {
   const base = levelConfig(9);
-  return { ...base, seed: 900_000_000 + id };
+  return { ...base, seed: 900_000_000 + id, style: WORLD_STYLES[worldIdx % WORLD_STYLES.length] };
 }
 
-export function generateDaily(id: number): MazeLayout {
-  const cfg = dailyConfig(id);
+export function generateDaily(id: number, worldIdx = 0): MazeLayout {
+  const cfg = dailyConfig(id, worldIdx);
   return generateMaze(cfg.cols, cfg.rows, cfg.trapHoles, cfg.seed, {
+    style: cfg.style,
     gems: cfg.gems,
     pathHoles: cfg.pathHoles,
     pathOffset: cfg.pathOffset,

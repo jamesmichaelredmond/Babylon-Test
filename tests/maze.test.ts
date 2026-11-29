@@ -6,6 +6,7 @@ import {
   findPath,
   generateLevel,
   generateMaze,
+  tourCells,
   levelConfig,
   mulberry32,
   N,
@@ -56,6 +57,44 @@ describe("carveMaze", () => {
   it("is deterministic for a given seed", () => {
     expect(carveMaze(7, 8, mulberry32(99))).toEqual(carveMaze(7, 8, mulberry32(99)));
     expect(carveMaze(7, 8, mulberry32(99))).not.toEqual(carveMaze(7, 8, mulberry32(100)));
+  });
+});
+
+describe("maze styles", () => {
+  const styles = ["winding", "branchy", "straight", "loops"] as const;
+  it("every style connects every cell; only 'loops' has loops", () => {
+    for (const style of styles) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const cols = 5 + (seed % 4);
+        const rows = 6 + (seed % 7);
+        const p = carveMaze(cols, rows, mulberry32(seed), style);
+        for (let r = 0; r < rows; r++)
+          for (let c = 0; c < cols; c++) expect(findPath(p, { col: 0, row: rows - 1 }, { col: c, row: r }).length).toBeGreaterThan(0);
+        if (style === "loops") expect(countPassages(p)).toBeGreaterThanOrEqual(cols * rows - 1);
+        else expect(countPassages(p)).toBe(cols * rows - 1);
+      }
+    }
+  });
+
+  it("styles really differ: branchy has more dead ends, straight has longer runs", () => {
+    const stats = (style: (typeof styles)[number]) => {
+      let deadEnds = 0;
+      let straightCells = 0;
+      for (let seed = 1; seed <= 30; seed++) {
+        const p = carveMaze(8, 13, mulberry32(seed), style);
+        for (const row of p)
+          for (const v of row) {
+            const n = [N, E, S, W].filter((b) => v & b).length;
+            if (n === 1) deadEnds++;
+            if (v === (N | S) || v === (E | W)) straightCells++;
+          }
+      }
+      return { deadEnds, straightCells };
+    };
+    const winding = stats("winding");
+    expect(stats("branchy").deadEnds).toBeGreaterThan(winding.deadEnds * 1.5);
+    expect(stats("straight").straightCells).toBeGreaterThan(winding.straightCells * 1.3);
+    expect(stats("loops").deadEnds).toBeLessThan(winding.deadEnds * 0.85);
   });
 });
 
@@ -166,6 +205,21 @@ describe("gems", () => {
           if (route.has(`${step.col},${step.row}`)) break;
           expect(holeIn(step)).toBe(false);
         }
+      }
+    }
+  });
+});
+
+describe("gem tour", () => {
+  it("has no trap hole anywhere on it, in every world style (levels 1-40)", () => {
+    for (let level = 1; level <= 40; level++) {
+      const maze = generateLevel(level);
+      const half = maze.cellSize / 2;
+      const tour = tourCells(maze.passages, maze.solution, maze.start, maze.goal, maze.gems.map((g) => g.cell));
+      for (const cell of tour) {
+        const c = cellCenter(cell, maze.cols, maze.rows, maze.cellSize);
+        const traps = maze.holes.filter((h) => !h.onPath && Math.abs(h.x - c.x) < half && Math.abs(h.z - c.z) < half);
+        expect(traps, `level ${level} cell ${cell.col},${cell.row}`).toEqual([]);
       }
     }
   });
