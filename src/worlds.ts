@@ -56,3 +56,12 @@ export function worldFor(level: number): World {
 export function isWorldStart(level: number): boolean {
   return (Math.max(1, level) - 1) % LEVELS_PER_WORLD === 0;
 }
+
+/** The daily maze cycles through the worlds, one per day. */
+export function worldForDaily(id: number): World {
+  const y = Math.floor(id / 10000);
+  const m = Math.floor((id % 10000) / 100) - 1;
+  const d = id % 100;
+  const days = Math.floor(Date.UTC(y, m, d) / 86_400_000);
+  return WORLDS[((days % WORLDS.length) + WORLDS.length) % WORLDS.length];
+}

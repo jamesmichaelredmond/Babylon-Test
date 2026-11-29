@@ -25,7 +25,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import "@babylonjs/core/Particles/particleSystemComponent";
 
 import { fitCamera } from "./camera-fit";
-import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS, type MazeLayout } from "./maze";
+import { cellCenter, dailyConfig, generateDaily, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS, type MazeLayout } from "./maze";
 import { DEFAULT_PARAMS, MAX_TILT, MarbleSim, TILT_RESPONSE } from "./physics";
 import { Autopilot } from "./autopilot";
 import type { TiltInput } from "./input";
@@ -34,7 +34,7 @@ import { formatTime, type Ui } from "./ui";
 import { loadProgress, saveProgress, totalStars, type Progress } from "./storage";
 import { parTime, starsFor } from "./scoring";
 import { GhostRecorder, loadGhost, saveGhost, type GhostPlayback } from "./ghost";
-import { isWorldStart, worldFor, worldIndex, type World } from "./worlds";
+import { isWorldStart, worldFor, worldForDaily, worldIndex, type World } from "./worlds";
 import { Themes } from "./themes";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
@@ -77,6 +77,8 @@ export class Game {
   /** Deepest the marble got into a hole's lip on the current pass (0 = not near one). */
   private lipDepth = 0;
   private lastCloseCall = -10;
+  /** YYYYMMDD while playing the daily maze, otherwise null. */
+  daily: number | null = null;
   /** First-ever play: show how to tilt until the player does. */
   private hintActive = false;
   private goalLight: PointLight;
@@ -173,7 +175,7 @@ export class Game {
     this.holeTexture = this.makeHoleTexture();
     this.mats = this.makeMaterials();
     this.themes = new Themes(this.scene);
-    this.applyTheme(1);
+    this.applyTheme(worldFor(1));
 
     this.marble = CreateSphere("marble", { diameter: DEFAULT_PARAMS.radius * 2, segments: 32 }, this.scene);
     this.marble.material = this.mats.marble;
@@ -208,6 +210,10 @@ export class Game {
 
   get savedLevel(): number {
     return this.progress.maxLevel;
+  }
+
+  dailyBest(id: number): number | undefined {
+    return this.progress.daily[id];
   }
 
   get totalStars(): number {
@@ -432,9 +438,9 @@ export class Game {
 
   /* ------------------------------------------------------------------ level building */
 
-  /** Switches materials, lighting and physics to the level's world. */
-  private applyTheme(level: number): void {
-    this.world = worldFor(level);
+  /** Switches materials, lighting and physics to a world. */
+  private applyTheme(world: World): void {
+    this.world = world;
     const look = this.themes.get(this.world.id);
     this.mats.floor.diffuseTexture = look.floorTex;
     this.mats.floor.specularColor = look.floorSpecular;
@@ -454,8 +460,9 @@ export class Game {
   /** Builds a level's board behind the title screen without starting play. */
   showPreview(level: number): void {
     this.level = Math.max(1, level);
+    this.daily = null;
     this.layout = generateLevel(this.level);
-    this.applyTheme(this.level);
+    this.applyTheme(worldFor(this.level));
     this.buildLevelMeshes();
     const s = this.startPos();
     this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes, this.world.physics);
@@ -469,19 +476,48 @@ export class Game {
   }
 
   startLevel(level: number): void {
-    this.autopilot = null;
     this.level = Math.max(1, Math.floor(level));
-    const cfg = levelConfig(this.level);
-    this.layout = generateLevel(this.level);
-    this.applyTheme(this.level);
+    this.daily = null;
+    this.begin(generateLevel(this.level), levelConfig(this.level).timeLimit, worldFor(this.level));
+  }
+
+  /** Today's shared maze. */
+  startDaily(id: number): void {
+    this.daily = id;
+    this.begin(generateDaily(id), dailyConfig(id).timeLimit, worldForDaily(id));
+  }
+
+  /** "Level 7" or "Daily Maze". */
+  get label(): string {
+    return this.daily !== null ? "Daily Maze" : `Level ${this.level}`;
+  }
+
+  private restart(): void {
+    if (this.daily !== null) this.startDaily(this.daily);
+    else this.startLevel(this.level);
+  }
+
+  /** Key for saved ghosts: the level number, or d<YYYYMMDD> for daily mazes. */
+  private get runKey(): string | number {
+    return this.daily !== null ? `d${this.daily}` : this.level;
+  }
+
+  private get bestTime(): number | undefined {
+    return this.daily !== null ? this.progress.daily[this.daily] : this.progress.best[this.level];
+  }
+
+  private begin(layout: MazeLayout, timeLimit: number, world: World): void {
+    this.autopilot = null;
+    this.layout = layout;
+    this.applyTheme(world);
     this.buildLevelMeshes();
     const s = this.startPos();
     this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes, this.world.physics);
-    this.timeLeft = cfg.timeLimit;
+    this.timeLeft = timeLimit;
     this.par = parTime(this.layout);
     this.elapsed = 0;
     this.ghostRec = new GhostRecorder();
-    this.ghost = loadGhost(this.level);
+    this.ghost = loadGhost(this.runKey);
     this.ghostMesh.setEnabled(!!this.ghost);
     this.ghostMesh.visibility = 1;
     this.placeGhost();
@@ -496,16 +532,19 @@ export class Game {
     this.fitCamera(); // after the HUD is visible so its height is measured
     this.setPhase("dropping");
     const n = this.layout.gems.length;
-    if (isWorldStart(this.level) && this.level > 1) {
+    const line = `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`;
+    if (this.daily !== null) {
+      this.ui.banner("Daily Maze", `${this.world.name} · ${line}`);
+    } else if (isWorldStart(this.level) && this.level > 1) {
       // New world: introduce it and its twist; the level line follows as a toast.
       this.ui.banner(this.world.name, this.world.twist);
-      setTimeout(() => this.ui.toast(`Level ${this.level} · ${n} gems · ★★★ under ${this.par}s`, 2400), 1900);
+      setTimeout(() => this.ui.toast(`Level ${this.level} · ${line}`, 2400), 1900);
     } else {
-      this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`);
+      this.ui.banner(`Level ${this.level}`, line);
     }
-    this.hintActive = this.level === 1 && this.progress.best[1] === undefined;
+    this.hintActive = this.daily === null && this.level === 1 && this.progress.best[1] === undefined;
     if (this.hintActive) setTimeout(() => this.hintActive && this.ui.hint(true), 1200);
-    const best = this.progress.best[this.level];
+    const best = this.bestTime;
     if (this.ghost && best !== undefined) setTimeout(() => this.ui.toast(`👻 Racing your best: ${formatTime(best)}s`, 2200), 1500);
   }
 
@@ -725,10 +764,10 @@ export class Game {
     this.input.releaseAll();
     this.ui.showPanel(
       "Paused",
-      `<p>Level ${this.level} · ${formatTime(this.timeLeft)} left</p>`,
+      `<p>${this.label} · ${formatTime(this.timeLeft)} left</p>`,
       [
         { label: "Resume", primary: true, onClick: () => this.resume() },
-        { label: "Restart level", onClick: () => this.startLevel(this.level) },
+        { label: "Restart", onClick: () => this.restart() },
         { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
         { label: "Main menu", onClick: () => this.leaveTo(this.onMenu) },
       ],
@@ -741,7 +780,7 @@ export class Game {
     this.hintActive = false;
     this.ui.hint(false);
     this.ui.showHud(false);
-    this.showPreview(this.level);
+    this.showPreview(this.daily !== null ? this.progress.maxLevel : this.level);
     go();
   }
 
@@ -759,7 +798,7 @@ export class Game {
 
   private updateHud(): void {
     const crossed = this.ui.updateHud({
-      level: this.level,
+      label: this.label,
       timeLeft: this.timeLeft,
       falls: this.falls,
       gems: this.gemsCollected,
@@ -966,16 +1005,18 @@ export class Game {
     this.burst(this.goalPos(), 160);
 
     const time = this.elapsed;
-    const prevBest = this.progress.best[this.level];
+    const prevBest = this.bestTime;
     const isBest = prevBest === undefined || time < prevBest;
-    if (isBest) {
-      this.progress.best[this.level] = time;
-      saveGhost(this.level, this.ghostRec);
-    }
     const stars = starsFor(time, this.par);
-    const prevStars = this.progress.stars[this.level] ?? 0;
-    this.progress.stars[this.level] = Math.max(prevStars, stars);
-    this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level + 1);
+    if (isBest) {
+      if (this.daily !== null) this.progress.daily[this.daily] = time;
+      else this.progress.best[this.level] = time;
+      saveGhost(this.runKey, this.ghostRec);
+    }
+    if (this.daily === null) {
+      this.progress.stars[this.level] = Math.max(this.progress.stars[this.level] ?? 0, stars);
+      this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level + 1);
+    }
     saveProgress(this.progress);
     this.lastWin = { time, isBest, prevBest, stars };
   }
@@ -997,11 +1038,13 @@ export class Game {
           : `★★ under ${Math.floor(this.par * 1.5)}s · ★★★ under ${this.par}s`;
     this.ui.showLevelButton(false);
     this.ui.showPanel(
-      `Level ${this.level} cleared`,
+      `${this.label} cleared`,
       `<p class="stars">${starHtml}</p><p class="big">${formatTime(w.time)}s</p>${bestLine}<p class="par">${nextStar}</p><p>${this.collected.length} gems · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p>`,
       [
-        { label: "Next level", primary: true, onClick: () => this.startLevel(this.level + 1) },
-        { label: w.stars < 3 ? "Retry for ★★★" : "Replay", onClick: () => this.startLevel(this.level) },
+        this.daily !== null
+          ? { label: "Main menu", primary: true, onClick: () => this.leaveTo(this.onMenu) }
+          : { label: "Next level", primary: true, onClick: () => this.startLevel(this.level + 1) },
+        { label: w.stars < 3 ? "Retry for ★★★" : "Replay", onClick: () => this.restart() },
         { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
         { label: "Share", onClick: () => void this.share(w.time, w.stars) },
       ],
@@ -1011,7 +1054,8 @@ export class Game {
 
   private async share(time: number, stars: number): Promise<void> {
     const url = location.href.split("?")[0].split("#")[0];
-    const text = `Tilt Marble Maze · Level ${this.level} (${this.world.name}) ${"★".repeat(stars)}${"☆".repeat(3 - stars)} in ${formatTime(time)}s. Beat that:`;
+    const what = this.daily !== null ? `Daily Maze ${this.daily}` : `Level ${this.level}`;
+    const text = `Tilt Marble Maze · ${what} (${this.world.name}) ${"★".repeat(stars)}${"☆".repeat(3 - stars)} in ${formatTime(time)}s. Beat that:`;
     try {
       if (navigator.share) {
         await navigator.share({ title: "Tilt Marble Maze", text, url });
@@ -1032,8 +1076,8 @@ export class Game {
     this.ui.showLevelButton(false);
     this.ui.showPanel(
       "Out of time",
-      `<p>Level ${this.level} · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p><p>Shortcut: tilt hard, then ease off before corners.</p>`,
-      [{ label: "Try again", primary: true, onClick: () => this.startLevel(this.level) }],
+      `<p>${this.label} · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p><p>Shortcut: tilt hard, then ease off before corners.</p>`,
+      [{ label: "Try again", primary: true, onClick: () => this.restart() }],
     );
   }
 

@@ -438,3 +438,23 @@ export function generateLevel(level: number): MazeLayout {
     pathOffset: cfg.pathOffset,
   });
 }
+
+/** Today's daily maze id as YYYYMMDD in the player's local time. */
+export function dailyId(date = new Date()): number {
+  return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
+}
+
+/** The daily maze: mid-game difficulty, same layout for everyone on a given date. */
+export function dailyConfig(id: number): LevelConfig {
+  const base = levelConfig(9);
+  return { ...base, seed: 900_000_000 + id };
+}
+
+export function generateDaily(id: number): MazeLayout {
+  const cfg = dailyConfig(id);
+  return generateMaze(cfg.cols, cfg.rows, cfg.trapHoles, cfg.seed, {
+    gems: cfg.gems,
+    pathHoles: cfg.pathHoles,
+    pathOffset: cfg.pathOffset,
+  });
+}

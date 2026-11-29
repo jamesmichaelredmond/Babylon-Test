@@ -82,20 +82,20 @@ function base64ToBytes(s: string): Uint8Array {
   return out;
 }
 
-const key = (level: number) => `tilt-marble-maze.ghost.v1.${level}`;
+const key = (id: number | string) => `tilt-marble-maze.ghost.v1.${id}`;
 
-export function loadGhost(level: number): GhostPlayback | null {
+export function loadGhost(id: number | string): GhostPlayback | null {
   try {
-    const s = localStorage.getItem(key(level));
+    const s = localStorage.getItem(key(id));
     return s ? GhostPlayback.decode(s) : null;
   } catch {
     return null;
   }
 }
 
-export function saveGhost(level: number, rec: GhostRecorder): void {
+export function saveGhost(id: number | string, rec: GhostRecorder): void {
   try {
-    localStorage.setItem(key(level), rec.encode());
+    localStorage.setItem(key(id), rec.encode());
   } catch {
     /* storage full or unavailable: the ghost is a nice-to-have */
   }

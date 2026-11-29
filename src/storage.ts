@@ -6,6 +6,8 @@ export interface Progress {
   best: Record<number, number>;
   /** Most stars earned per level (1-3). */
   stars: Record<number, number>;
+  /** Best time per daily maze, keyed by YYYYMMDD. */
+  daily: Record<number, number>;
 }
 
 const KEY = "tilt-marble-maze.progress.v1";
@@ -19,12 +21,13 @@ export function loadProgress(): Progress {
         maxLevel: Math.max(1, Math.floor(Number(p.maxLevel) || 1)),
         best: typeof p.best === "object" && p.best ? p.best : {},
         stars: typeof p.stars === "object" && p.stars ? p.stars : {},
+        daily: typeof p.daily === "object" && p.daily ? p.daily : {},
       };
     }
   } catch {
     /* private mode, disabled storage, or corrupt data */
   }
-  return { maxLevel: 1, best: {}, stars: {} };
+  return { maxLevel: 1, best: {}, stars: {}, daily: {} };
 }
 
 export function saveProgress(p: Progress): void {

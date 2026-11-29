@@ -2,7 +2,8 @@ import "./style.css";
 import { Game } from "./game";
 import { TiltInput } from "./input";
 import { Sfx } from "./audio";
-import { Ui } from "./ui";
+import { formatTime, Ui } from "./ui";
+import { dailyId } from "./maze";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const ui = new Ui();
@@ -81,6 +82,17 @@ function showTitle() {
     },
   ];
   if (saved > 1) buttons.push({ label: "Levels", primary: false, onClick: () => showLevels() });
+  const today = dailyId();
+  const dailyBest = game.dailyBest(today);
+  buttons.push({
+    label: dailyBest !== undefined ? `Daily Maze · best ${formatTime(dailyBest)}s` : "Daily Maze",
+    primary: false,
+    onClick: () => {
+      sfx.unlock();
+      void lockPortrait();
+      game.startDaily(today);
+    },
+  });
   if (isTouch && TiltInput.motionSupported) {
     buttons.push({
       label: input.isMotionEnabled ? "Motion: on" : "Use motion control",
@@ -175,6 +187,7 @@ if (new URLSearchParams(location.search).has("debug")) {
     setTilt: (x: number, z: number) => (input.override = { x, z }),
     clearTilt: () => (input.override = null),
     start: (level: number) => startAt(level),
+    daily: () => game.startDaily(dailyId()),
     autopilot: (on = true) => game.debugAutopilot(on),
   };
 }

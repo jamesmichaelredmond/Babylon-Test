@@ -1,7 +1,7 @@
 /** DOM overlay: HUD bar and modal screens. Kept dumb: the game decides what to show. */
 
 export interface HudState {
-  level: number;
+  label: string;
   timeLeft: number;
   falls: number;
   gems: number;
@@ -46,7 +46,7 @@ export class Ui {
 
   /** Returns true when the tick crosses into a new whole second under 10s, for a warning beep. */
   updateHud(h: HudState): boolean {
-    this.level.textContent = `Level ${h.level}`;
+    this.level.textContent = h.label;
     this.time.textContent = formatTime(h.timeLeft);
     this.time.classList.toggle("warn", h.timeLeft <= 10);
     this.falls.textContent = `${h.falls} ${h.falls === 1 ? "fall" : "falls"}`;

@@ -4,16 +4,18 @@
  */
 import { describe, expect, it } from "vitest";
 import { Autopilot } from "../src/autopilot";
-import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS } from "../src/maze";
+import { cellCenter, dailyConfig, dailyId, generateDaily, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS, type MazeLayout } from "../src/maze";
 import { MarbleSim, MAX_TILT, TILT_RESPONSE } from "../src/physics";
-import { worldFor } from "../src/worlds";
+import { worldFor, worldForDaily, type World } from "../src/worlds";
 
 function play(level: number) {
-  const maze = generateLevel(level);
-  const cfg = levelConfig(level);
+  return playMaze(generateLevel(level), levelConfig(level), worldFor(level));
+}
+
+function playMaze(maze: MazeLayout, cfg: { timeLimit: number }, world: World) {
   const start = cellCenter(maze.start, maze.cols, maze.rows, maze.cellSize);
   const goal = cellCenter(maze.goal, maze.cols, maze.rows, maze.cellSize);
-  const sim = new MarbleSim(start.x, start.z, maze.walls, maze.holes, worldFor(level).physics);
+  const sim = new MarbleSim(start.x, start.z, maze.walls, maze.holes, world.physics);
   const pilot = new Autopilot(maze);
   const dt = 1 / 60;
   const tilt = { x: 0, z: 0 };
@@ -52,4 +54,27 @@ describe("every level is beatable", () => {
       );
     });
   }
+});
+
+describe("daily maze", () => {
+  it("is the same for everyone on a date and different between dates", () => {
+    expect(generateDaily(20261129).holes).toEqual(generateDaily(20261129).holes);
+    expect(generateDaily(20261129).passages).not.toEqual(generateDaily(20261130).passages);
+    expect(dailyId(new Date(2026, 10, 29, 23, 59))).toBe(20261129);
+  });
+
+  it("is beatable every day for four weeks (every world, several times)", () => {
+    const worlds = new Set<string>();
+    for (let d = 0; d < 28; d++) {
+      const date = new Date(2026, 10, 29 + d);
+      const id = dailyId(date);
+      const world = worldForDaily(id);
+      worlds.add(world.id);
+      const r = playMaze(generateDaily(id), dailyConfig(id), world);
+      expect(r.fell, `daily ${id} (${world.id}): fell after ${r.time.toFixed(1)}s`).toBe(false);
+      expect(r.won, `daily ${id} (${world.id}): ran out of time`).toBe(true);
+      expect(r.time).toBeLessThan(dailyConfig(id).timeLimit * 0.8);
+    }
+    expect(worlds.size).toBe(4);
+  });
 });
