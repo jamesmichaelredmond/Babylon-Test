@@ -195,7 +195,7 @@ function showSettings(back: () => void): void {
   const redraw = () => showSettings(back);
   ui.showPanel(
     "Settings",
-    "<p>Tilt sensitivity applies to motion control and dragging.</p>",
+    "<p>Tilt sensitivity applies to motion control and dragging. Graphics lowers itself automatically if the frame rate drops; tap it to reset to High.</p>",
     [
       { label: `Music: ${onOff(settings.music)}`, onClick: () => ((settings.music = !settings.music), applySettings(), redraw()) },
       { label: `Sound effects: ${onOff(settings.sfx)}`, onClick: () => ((settings.sfx = !settings.sfx), applySettings(), redraw()) },
@@ -203,6 +203,10 @@ function showSettings(back: () => void): void {
       {
         label: `Tilt sensitivity: ${sens[settings.sensitivity]}`,
         onClick: () => ((settings.sensitivity = next[settings.sensitivity]), applySettings(), redraw()),
+      },
+      {
+        label: `Graphics: ${game.qualityName} (auto)`,
+        onClick: () => (game.resetQuality(), ui.toast("Graphics reset to High; it lowers itself only if needed"), redraw()),
       },
       { label: "Done", primary: true, onClick: back },
     ],

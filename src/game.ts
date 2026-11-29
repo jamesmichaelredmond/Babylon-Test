@@ -51,6 +51,8 @@ const BASE_THICKNESS = 0.5;
 const DROP_TIME = 0.55;
 const FALL_TIME = 0.6;
 
+const QUALITY_KEY = "tilt-marble-maze.quality";
+
 const easeOutBounce = (t: number) => {
   const n1 = 7.5625;
   const d1 = 2.75;
@@ -104,6 +106,11 @@ export class Game {
   world: World = worldFor(1);
   private ghost: GhostPlayback | null = null;
   private ghostRec = new GhostRecorder();
+  /** Adaptive quality: 0 = full, 1 = native-res render, 2 = no glow, 3 = no shadows. */
+  private quality = 0;
+  private fpsWindow = { frames: 0, time: 0 };
+  // Off in ?debug runs (headless test browsers are slow and would always degrade), unless asked.
+  private adaptive = !new URLSearchParams(location.search).has("debug") || new URLSearchParams(location.search).has("adaptive");
   /** Camera shake strength (decays to 0). */
   private shake = 0;
 
@@ -140,8 +147,6 @@ export class Game {
     private sfx: Sfx,
   ) {
     this.engine = new Engine(canvas, true, { preserveDrawingBuffer: true, stencil: true }, true);
-    // Cap render resolution on very high-DPI phones to keep the frame rate up.
-    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 2));
 
     this.scene = new Scene(this.engine);
     this.scene.clearColor = new Color4(0.07, 0.09, 0.13, 1);
@@ -236,6 +241,11 @@ export class Game {
     this.sparkle = this.makeSparkle();
 
     this.progress = loadProgress();
+    try {
+      this.setQuality(Number(localStorage.getItem(QUALITY_KEY)) || 0);
+    } catch {
+      /* storage unavailable */
+    }
 
     this.scene.onBeforeRenderObservable.add(() => this.update(this.engine.getDeltaTime() / 1000));
     this.engine.runRenderLoop(() => this.scene.render());
@@ -959,6 +969,7 @@ export class Game {
         break;
       }
       case "playing": {
+        this.watchFrameRate(dt);
         const before = { x: this.sim.state.x, z: this.sim.state.z };
         const ev = this.sim.update(dt, this.tilt.x, this.tilt.z);
         const s = this.sim.state;
@@ -1048,6 +1059,50 @@ export class Game {
     const delta = Quaternion.RotationAxis(axis, dist / DEFAULT_PARAMS.radius);
     this.marble.rotationQuaternion = delta.multiply(this.marble.rotationQuaternion!);
     this.marble.rotationQuaternion.normalize();
+  }
+
+  /** "High", "Medium", "Low" or "Lowest", for the settings screen. */
+  get qualityName(): string {
+    return ["High", "Medium", "Low", "Lowest"][this.quality];
+  }
+
+  /** Back to full quality; it will step down again only if the frame rate needs it. */
+  resetQuality(): void {
+    this.setQuality(0);
+    this.fpsWindow = { frames: 0, time: 0 };
+    try {
+      localStorage.removeItem(QUALITY_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private setQuality(q: number): void {
+    this.quality = Math.max(0, Math.min(3, Math.floor(q)));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.engine.setHardwareScalingLevel(this.quality >= 1 ? 1 : 1 / dpr);
+    this.glow.isEnabled = this.quality < 2;
+    this.sun.shadowEnabled = this.quality < 3;
+  }
+
+  /** Steps quality down if the frame rate stays low while playing (checked every 3 seconds). */
+  private watchFrameRate(dt: number): void {
+    if (!this.adaptive || this.quality >= 3) return;
+    this.fpsWindow.frames++;
+    this.fpsWindow.time += dt;
+    if (this.fpsWindow.time < 3) return;
+    const fps = this.fpsWindow.frames / this.fpsWindow.time;
+    this.fpsWindow = { frames: 0, time: 0 };
+    if (fps >= 40) return;
+    // Skip the resolution step on screens that already render at 1x.
+    let next = this.quality + 1;
+    if (next === 1 && (window.devicePixelRatio || 1) <= 1) next = 2;
+    this.setQuality(next);
+    try {
+      localStorage.setItem(QUALITY_KEY, String(this.quality));
+    } catch {
+      /* ignore */
+    }
   }
 
   private vibrate(ms: number): void {
@@ -1172,6 +1227,7 @@ export class Game {
       ghost: !!this.ghost,
       music: this.music ? this.music.enabled : null,
       skin: this.skin.id,
+      quality: this.quality,
       stars: totalStars(this.progress),
       marble: this.sim ? { ...this.sim.state } : null,
       solution: this.layout ? this.layout.solution.map(toWorld) : [],

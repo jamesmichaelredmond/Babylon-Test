@@ -207,12 +207,16 @@ export function levelConfig(level: number, seedBase = 1337): LevelConfig {
   // Capped narrower than tall so big levels still read well on a portrait phone.
   const cols = Math.min(4 + l, 8);
   const rows = Math.min(5 + l, 13);
-  const pathHoles = Math.min(1 + l, 12);
-  const pathOffset = Math.max(0.38, 0.52 - (l - 1) * 0.02);
+  // After the first lap of the four worlds (20 levels), each further lap narrows the gaps past
+  // holes, adds holes on the route, and tightens the clock.
+  const lap = Math.floor((l - 1) / 20);
+  const pathHoles = Math.min(1 + l, 12 + lap * 2, 16);
+  const pathOffset = Math.max(0.38 - lap * 0.03, 0.52 - (l - 1) * 0.02, 0.32);
   const trapHoles = Math.min(1 + Math.floor(l * 0.75), 8);
-  const gems = Math.min(2 + Math.floor(l / 2), 7);
+  const gems = Math.min(2 + Math.floor(l / 2), 7 + Math.min(lap, 1));
   const cells = cols * rows;
-  const timeLimit = Math.round(20 + cells * 0.9 + pathHoles * 2.5 + trapHoles + gems * 6);
+  const clock = Math.max(0.75, 1 - lap * 0.1);
+  const timeLimit = Math.round((20 + cells * 0.9 + pathHoles * 2.5 + trapHoles + gems * 6) * clock);
   return { cols, rows, pathHoles, pathOffset, trapHoles, gems, timeLimit, seed: seedBase + l * 7919 };
 }
 

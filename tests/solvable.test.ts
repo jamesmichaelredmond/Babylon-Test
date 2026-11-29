@@ -41,7 +41,8 @@ function playMaze(maze: MazeLayout, cfg: { timeLimit: number }, world: World) {
 }
 
 describe("every level is beatable", () => {
-  for (let level = 1; level <= 20; level++) {
+  // First lap of the worlds, plus the harder second lap and the start of the third.
+  for (const level of [...Array.from({ length: 40 }, (_, i) => i + 1), 41, 45, 50, 60]) {
     it(`level ${level}`, () => {
       const r = play(level);
       const pathHoles = r.maze.holes.filter((h) => h.onPath).length;
