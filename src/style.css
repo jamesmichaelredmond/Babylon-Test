@@ -427,3 +427,23 @@ button.icon {
 .panel-body p.par {
   font-size: 13px;
 }
+
+.world-head {
+  grid-column: 1 / -1;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin: 8px 2px 0;
+}
+
+.world-head.w0 { color: #e0b27a; }
+.world-head.w1 { color: #d8d2c8; }
+.world-head.w2 { color: #8fd3f4; }
+.world-head.w3 { color: #7d8cff; }
+
+.level-tile.w0 { border-color: rgba(224, 178, 122, 0.35); }
+.level-tile.w1 { border-color: rgba(216, 210, 200, 0.35); }
+.level-tile.w2 { border-color: rgba(143, 211, 244, 0.4); }
+.level-tile.w3 { border-color: rgba(125, 140, 255, 0.45); }

@@ -128,7 +128,7 @@ export class Ui {
 
   /** Grid of level tiles. Unlocked levels are buttons; the next locked one is shown greyed out. */
   showLevelSelect(
-    levels: { n: number; stars: number; best?: number; locked: boolean }[],
+    levels: { n: number; stars: number; best?: number; locked: boolean; world: string; worldIdx: number }[],
     totalStars: number,
     onPick: (n: number) => void,
     onBack: () => void,
@@ -138,9 +138,17 @@ export class Ui {
     ], "levels");
     const grid = document.createElement("div");
     grid.className = "level-grid";
+    let lastWorld = "";
     for (const l of levels) {
+      if (l.world !== lastWorld) {
+        lastWorld = l.world;
+        const h = document.createElement("div");
+        h.className = `world-head w${l.worldIdx}`;
+        h.textContent = l.world;
+        grid.appendChild(h);
+      }
       const b = document.createElement("button");
-      b.className = "level-tile" + (l.locked ? " locked" : "");
+      b.className = `level-tile w${l.worldIdx}` + (l.locked ? " locked" : "");
       b.disabled = l.locked;
       const num = document.createElement("span");
       num.className = "n";

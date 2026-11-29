@@ -71,7 +71,7 @@ describe("generateMaze", () => {
 
   it("puts path holes in the way on straight stretches, off-center, spaced apart", () => {
     let total = 0;
-    for (let level = 1; level <= 15; level++) {
+    for (let level = 1; level <= 40; level++) {
       const cfg = levelConfig(level);
       const maze = generateLevel(level);
       const pathHoles = maze.holes.filter((h) => h.onPath);
@@ -88,6 +88,8 @@ describe("generateMaze", () => {
         const a = maze.solution[k - 1];
         const b = maze.solution[k + 1];
         expect(a.col === b.col || a.row === b.row).toBe(true); // straight stretch, not a corner
+        const cellBits = maze.passages[maze.solution[k].row][maze.solution[k].col];
+        expect([N, E, S, W].filter((b) => cellBits & b).length).toBe(2); // plain corridor, no side branch
         const c = cellCenter(maze.solution[k], maze.cols, maze.rows, maze.cellSize);
         const off = Math.hypot(h.x - c.x, h.z - c.z);
         expect(off).toBeCloseTo(Math.min(cfg.pathOffset, maze.cellSize / 2 - maze.wallThickness / 2 - h.radius - 0.02), 9);

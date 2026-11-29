@@ -6,6 +6,7 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
+import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -33,6 +34,8 @@ import { formatTime, type Ui } from "./ui";
 import { loadProgress, saveProgress, totalStars, type Progress } from "./storage";
 import { parTime, starsFor } from "./scoring";
 import { GhostRecorder, loadGhost, saveGhost, type GhostPlayback } from "./ghost";
+import { isWorldStart, worldFor, worldIndex, type World } from "./worlds";
+import { Themes } from "./themes";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
 
@@ -76,6 +79,11 @@ export class Game {
   private dust: ParticleSystem;
   private sparkle: ParticleSystem;
   private ghostMesh: Mesh;
+  private hemi: HemisphericLight;
+  private sun: DirectionalLight;
+  private spot: SpotLight;
+  private themes: Themes;
+  world: World = worldFor(1);
   private ghost: GhostPlayback | null = null;
   private ghostRec = new GhostRecorder();
   /** Camera shake strength (decays to 0). */
@@ -127,10 +135,19 @@ export class Game {
     const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, -0.3), this.scene);
     hemi.intensity = 0.55;
     hemi.groundColor = new Color3(0.2, 0.18, 0.2);
+    this.hemi = hemi;
 
     const sun = new DirectionalLight("sun", new Vector3(-0.35, -1, 0.45), this.scene);
     sun.position = new Vector3(8, 20, -10);
     sun.intensity = 0.85;
+    this.sun = sun;
+
+    // Night world: a light that rides above the marble.
+    this.spot = new SpotLight("spot", new Vector3(0, 8, 0), new Vector3(0, -1, 0), 1.05, 1.6, this.scene);
+    this.spot.diffuse = new Color3(1, 0.95, 0.85);
+    this.spot.specular = new Color3(1, 1, 1);
+    this.spot.intensity = 1.5;
+    this.spot.setEnabled(false);
     this.shadows = new ShadowGenerator(1024, sun);
     this.shadows.usePoissonSampling = true;
     this.shadows.bias = 0.0008;
@@ -150,6 +167,8 @@ export class Game {
 
     this.holeTexture = this.makeHoleTexture();
     this.mats = this.makeMaterials();
+    this.themes = new Themes(this.scene);
+    this.applyTheme(1);
 
     this.marble = CreateSphere("marble", { diameter: DEFAULT_PARAMS.radius * 2, segments: 32 }, this.scene);
     this.marble.material = this.mats.marble;
@@ -191,49 +210,22 @@ export class Game {
   }
 
   /** Level select data: every unlocked level plus the next locked one. */
-  levelList(): { n: number; stars: number; best?: number; locked: boolean }[] {
+  levelList(): { n: number; stars: number; best?: number; locked: boolean; world: string; worldIdx: number }[] {
     const out = [];
     for (let n = 1; n <= this.progress.maxLevel + 1; n++) {
-      out.push({ n, stars: this.progress.stars[n] ?? 0, best: this.progress.best[n], locked: n > this.progress.maxLevel });
+      out.push({
+        n,
+        stars: this.progress.stars[n] ?? 0,
+        best: this.progress.best[n],
+        locked: n > this.progress.maxLevel,
+        world: worldFor(n).name,
+        worldIdx: worldIndex(n),
+      });
     }
     return out;
   }
 
   /* ------------------------------------------------------------------ setup helpers */
-
-  private makeWoodTexture(name: string, base: string, grain: string, seed: number): DynamicTexture {
-    const size = 512;
-    const tex = new DynamicTexture(name, { width: size, height: size }, this.scene, true);
-    const ctx = tex.getContext() as CanvasRenderingContext2D;
-    ctx.fillStyle = base;
-    ctx.fillRect(0, 0, size, size);
-    let s = seed;
-    const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 90; i++) {
-      const y0 = rand() * size;
-      ctx.strokeStyle = grain;
-      ctx.globalAlpha = 0.05 + rand() * 0.12;
-      ctx.lineWidth = 0.5 + rand() * 2.5;
-      const amp = 2 + rand() * 6;
-      // Whole number of periods across the width so the texture tiles without a seam.
-      const freq = ((1 + Math.floor(rand() * 4)) * Math.PI * 2) / size;
-      const phase = rand() * Math.PI * 2;
-      // Draw each line three times (shifted by the height) so lines near the edges wrap.
-      for (const shift of [-size, 0, size]) {
-        ctx.beginPath();
-        for (let x = 0; x <= size; x += 8) {
-          const y = y0 + shift + Math.sin(x * freq + phase) * amp;
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-    }
-    ctx.globalAlpha = 1;
-    tex.update();
-    tex.wrapU = tex.wrapV = 1; // WRAP
-    return tex;
-  }
 
   private makeHoleTexture(): DynamicTexture {
     const size = 256;
@@ -274,13 +266,9 @@ export class Game {
   }
 
   private makeMaterials() {
+    // Floor and wall textures and colors come from the world theme (applyTheme).
     const floor = new StandardMaterial("floorMat", this.scene);
-    floor.diffuseTexture = this.makeWoodTexture("floorTex", "#d9b382", "#7a4b23", 11);
-    floor.specularColor = new Color3(0.08, 0.07, 0.06);
-
     const wall = new StandardMaterial("wallMat", this.scene);
-    wall.diffuseTexture = this.makeWoodTexture("wallTex", "#8c5a33", "#3b2210", 29);
-    wall.specularColor = new Color3(0.12, 0.1, 0.08);
 
     const hole = new StandardMaterial("holeMat", this.scene);
     hole.diffuseTexture = this.holeTexture;
@@ -439,13 +427,33 @@ export class Game {
 
   /* ------------------------------------------------------------------ level building */
 
+  /** Switches materials, lighting and physics to the level's world. */
+  private applyTheme(level: number): void {
+    this.world = worldFor(level);
+    const look = this.themes.get(this.world.id);
+    this.mats.floor.diffuseTexture = look.floorTex;
+    this.mats.floor.specularColor = look.floorSpecular;
+    this.mats.wall.diffuseTexture = look.wallTex;
+    this.mats.wall.specularColor = look.wallSpecular;
+    this.mats.wall.emissiveColor = look.wallEmissive;
+    this.mats.rim.diffuseColor = look.rimColor;
+    this.mats.marble.emissiveColor = look.marbleEmissive;
+    this.scene.clearColor = look.clear;
+    this.scene.ambientColor = look.ambient;
+    this.hemi.intensity = look.hemi;
+    this.sun.intensity = look.sun;
+    this.glow.intensity = look.glow;
+    this.spot.setEnabled(look.spotlight);
+  }
+
   /** Builds a level's board behind the title screen without starting play. */
   showPreview(level: number): void {
     this.level = Math.max(1, level);
     this.layout = generateLevel(this.level);
+    this.applyTheme(this.level);
     this.buildLevelMeshes();
     const s = this.startPos();
-    this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes);
+    this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes, this.world.physics);
     this.marble.position.set(s.x, DEFAULT_PARAMS.radius, s.z);
     this.marble.scaling.setAll(1);
     this.marble.visibility = 1;
@@ -460,9 +468,10 @@ export class Game {
     this.level = Math.max(1, Math.floor(level));
     const cfg = levelConfig(this.level);
     this.layout = generateLevel(this.level);
+    this.applyTheme(this.level);
     this.buildLevelMeshes();
     const s = this.startPos();
-    this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes);
+    this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes, this.world.physics);
     this.timeLeft = cfg.timeLimit;
     this.par = parTime(this.layout);
     this.elapsed = 0;
@@ -482,7 +491,13 @@ export class Game {
     this.fitCamera(); // after the HUD is visible so its height is measured
     this.setPhase("dropping");
     const n = this.layout.gems.length;
-    this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`);
+    if (isWorldStart(this.level) && this.level > 1) {
+      // New world: introduce it and its twist; the level line follows as a toast.
+      this.ui.banner(this.world.name, this.world.twist);
+      setTimeout(() => this.ui.toast(`Level ${this.level} · ${n} gems · ★★★ under ${this.par}s`, 2400), 1900);
+    } else {
+      this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`);
+    }
     const best = this.progress.best[this.level];
     if (this.ghost && best !== undefined) setTimeout(() => this.ui.toast(`👻 Racing your best: ${formatTime(best)}s`, 2200), 1500);
   }
@@ -767,6 +782,11 @@ export class Game {
       this.board.rotation.x = Math.cos(t * 0.5) * 0.05;
       return;
     }
+    if (this.spot.isEnabled()) {
+      const m = this.marble.getAbsolutePosition();
+      this.spot.position.set(m.x, m.y + 7.5, m.z);
+    }
+
     // Speed-driven rolling sound: only while the marble is actually rolling on the board.
     this.sfx.roll(this.phase === "playing" ? Math.hypot(this.sim.state.vx, this.sim.state.vz) : 0);
 

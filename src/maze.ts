@@ -285,7 +285,11 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
   for (let k = 2; k < solution.length - 2; k++) {
     const a = solution[k - 1];
     const b = solution[k + 1];
-    if (a.col === b.col || a.row === b.row) straight.push(k);
+    const cell = solution[k];
+    // A plain corridor: straight through, and no side openings. (A T-junction can look straight
+    // along the route while a branch leaves sideways; a hole pushed to that side would block it.)
+    const openings = DIRS.filter((d) => passages[cell.row][cell.col] & d.bit).length;
+    if ((a.col === b.col || a.row === b.row) && openings === 2) straight.push(k);
   }
   for (let k = straight.length - 1; k > 0; k--) {
     const j = Math.floor(rand() * (k + 1));

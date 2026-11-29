@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { Autopilot } from "../src/autopilot";
 import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS } from "../src/maze";
 import { MarbleSim, MAX_TILT, TILT_RESPONSE } from "../src/physics";
+import { worldFor } from "../src/worlds";
 import { parTime, starsFor } from "../src/scoring";
 
 function clearTime(level: number, cruise: number): number {
   const maze = generateLevel(level);
   const st = cellCenter(maze.start, maze.cols, maze.rows, maze.cellSize);
   const goal = cellCenter(maze.goal, maze.cols, maze.rows, maze.cellSize);
-  const sim = new MarbleSim(st.x, st.z, maze.walls, maze.holes);
+  const sim = new MarbleSim(st.x, st.z, maze.walls, maze.holes, worldFor(level).physics);
   const pilot = new Autopilot(maze, cruise);
   const tilt = { x: 0, z: 0 };
   const got = new Set<number>();
@@ -36,7 +37,7 @@ describe("stars", () => {
   });
 
   it("makes 3 stars achievable on every level, with par well inside the time limit", () => {
-    for (let level = 1; level <= 12; level++) {
+    for (let level = 1; level <= 20; level++) {
       const maze = generateLevel(level);
       const par = parTime(maze);
       const fast = clearTime(level, 4);

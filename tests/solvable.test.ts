@@ -6,13 +6,14 @@ import { describe, expect, it } from "vitest";
 import { Autopilot } from "../src/autopilot";
 import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS } from "../src/maze";
 import { MarbleSim, MAX_TILT, TILT_RESPONSE } from "../src/physics";
+import { worldFor } from "../src/worlds";
 
 function play(level: number) {
   const maze = generateLevel(level);
   const cfg = levelConfig(level);
   const start = cellCenter(maze.start, maze.cols, maze.rows, maze.cellSize);
   const goal = cellCenter(maze.goal, maze.cols, maze.rows, maze.cellSize);
-  const sim = new MarbleSim(start.x, start.z, maze.walls, maze.holes);
+  const sim = new MarbleSim(start.x, start.z, maze.walls, maze.holes, worldFor(level).physics);
   const pilot = new Autopilot(maze);
   const dt = 1 / 60;
   const tilt = { x: 0, z: 0 };
@@ -38,7 +39,7 @@ function play(level: number) {
 }
 
 describe("every level is beatable", () => {
-  for (let level = 1; level <= 12; level++) {
+  for (let level = 1; level <= 20; level++) {
     it(`level ${level}`, () => {
       const r = play(level);
       const pathHoles = r.maze.holes.filter((h) => h.onPath).length;
