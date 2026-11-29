@@ -32,6 +32,7 @@ import type { Sfx } from "./audio";
 import { formatTime, type Ui } from "./ui";
 import { loadProgress, saveProgress, totalStars, type Progress } from "./storage";
 import { parTime, starsFor } from "./scoring";
+import { GhostRecorder, loadGhost, saveGhost, type GhostPlayback } from "./ghost";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
 
@@ -74,6 +75,9 @@ export class Game {
   private confetti: ParticleSystem;
   private dust: ParticleSystem;
   private sparkle: ParticleSystem;
+  private ghostMesh: Mesh;
+  private ghost: GhostPlayback | null = null;
+  private ghostRec = new GhostRecorder();
   /** Camera shake strength (decays to 0). */
   private shake = 0;
 
@@ -153,6 +157,19 @@ export class Game {
     this.marble.rotationQuaternion = Quaternion.Identity();
     this.shadows.addShadowCaster(this.marble);
     this.glow.addExcludedMesh(this.marble);
+
+    // Ghost of your best run: a see-through marble with no shadow.
+    this.ghostMesh = CreateSphere("ghost", { diameter: DEFAULT_PARAMS.radius * 2, segments: 20 }, this.scene);
+    const ghostMat = new StandardMaterial("ghostMat", this.scene);
+    ghostMat.diffuseColor = new Color3(0.45, 0.65, 1);
+    ghostMat.emissiveColor = new Color3(0.25, 0.45, 0.95);
+    ghostMat.specularColor = Color3.Black();
+    ghostMat.alpha = 0.55;
+    this.ghostMesh.material = ghostMat;
+    this.ghostMesh.parent = this.board;
+    this.ghostMesh.isPickable = false;
+    this.ghostMesh.setEnabled(false);
+    this.glow.addExcludedMesh(this.ghostMesh);
 
     this.confetti = this.makeConfetti();
     this.dust = this.makeDust();
@@ -433,6 +450,8 @@ export class Game {
     this.marble.scaling.setAll(1);
     this.marble.visibility = 1;
     this.fitCamera();
+    this.ghost = null;
+    this.ghostMesh.setEnabled(false);
     this.setPhase("menu");
   }
 
@@ -447,6 +466,11 @@ export class Game {
     this.timeLeft = cfg.timeLimit;
     this.par = parTime(this.layout);
     this.elapsed = 0;
+    this.ghostRec = new GhostRecorder();
+    this.ghost = loadGhost(this.level);
+    this.ghostMesh.setEnabled(!!this.ghost);
+    this.ghostMesh.visibility = 1;
+    this.placeGhost();
     this.falls = 0;
     this.tilt = { x: 0, z: 0 };
     this.input.releaseAll();
@@ -459,6 +483,8 @@ export class Game {
     this.setPhase("dropping");
     const n = this.layout.gems.length;
     this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`);
+    const best = this.progress.best[this.level];
+    if (this.ghost && best !== undefined) setTimeout(() => this.ui.toast(`👻 Racing your best: ${formatTime(best)}s`, 2200), 1500);
   }
 
   private startPos() {
@@ -575,6 +601,15 @@ export class Game {
   /** Confetti from a board-space point (emitters are in world space, and the board is tilted). */
   private burst(p: { x: number; z: number }, count: number): void {
     this.emitAt(this.confetti, p.x, 0.3, p.z, count);
+  }
+
+  /** Ghost marble follows the saved best run in level time, then fades at its finish. */
+  private placeGhost(): void {
+    if (!this.ghost) return;
+    const p = this.ghost.at(this.elapsed);
+    this.ghostMesh.position.set(p.x, DEFAULT_PARAMS.radius, p.z);
+    const over = this.elapsed - this.ghost.duration;
+    this.ghostMesh.visibility = over > 0 ? Math.max(0, 1 - over / 0.6) : 1;
   }
 
   private collectGem(i: number): void {
@@ -788,6 +823,8 @@ export class Game {
 
         this.timeLeft -= dt;
         this.elapsed += dt;
+        this.ghostRec.record(this.elapsed, s.x, s.z);
+        this.placeGhost();
 
         if (ev.fellInto >= 0) {
           const h = this.layout.holes[ev.fellInto];
@@ -873,7 +910,10 @@ export class Game {
     const time = this.elapsed;
     const prevBest = this.progress.best[this.level];
     const isBest = prevBest === undefined || time < prevBest;
-    if (isBest) this.progress.best[this.level] = time;
+    if (isBest) {
+      this.progress.best[this.level] = time;
+      saveGhost(this.level, this.ghostRec);
+    }
     const stars = starsFor(time, this.par);
     const prevStars = this.progress.stars[this.level] ?? 0;
     this.progress.stars[this.level] = Math.max(prevStars, stars);
@@ -943,6 +983,7 @@ export class Game {
       gems: this.gemsCollected,
       gemsTotal: this.collected.length,
       goalOpen: this.goalOpen,
+      ghost: !!this.ghost,
       marble: this.sim ? { ...this.sim.state } : null,
       solution: this.layout ? this.layout.solution.map(toWorld) : [],
       holes: this.layout ? this.layout.holes : [],
