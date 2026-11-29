@@ -86,6 +86,8 @@ export class Game {
   music: Music | null = null;
   /** Settings: show the ghost of your best run. */
   ghostEnabled = true;
+  /** Dev mode: everything unlocked, level skipping. Doesn't award stars or unlocks itself. */
+  devMode = false;
   /** YYYYMMDD while playing the daily maze, otherwise null. */
   daily: number | null = null;
   /** First-ever play: show how to tilt until the player does. */
@@ -269,12 +271,14 @@ export class Game {
   /** Level select data: every unlocked level plus the next locked one. */
   levelList(): { n: number; stars: number; best?: number; locked: boolean; world: string; worldIdx: number }[] {
     const out = [];
-    for (let n = 1; n <= this.progress.maxLevel + 1; n++) {
+    // Dev mode lists the first three laps of the worlds (60 levels), all playable.
+    const last = this.devMode ? Math.max(60, this.progress.maxLevel + 1) : this.progress.maxLevel + 1;
+    for (let n = 1; n <= last; n++) {
       out.push({
         n,
         stars: this.progress.stars[n] ?? 0,
         best: this.progress.best[n],
-        locked: n > this.progress.maxLevel,
+        locked: !this.devMode && n > this.progress.maxLevel,
         world: worldFor(n).name,
         worldIdx: worldIndex(n),
       });
@@ -833,6 +837,12 @@ export class Game {
       [
         { label: "Resume", primary: true, onClick: () => this.resume() },
         { label: "Restart", onClick: () => this.restart() },
+        ...(this.devMode && this.daily === null
+          ? [
+              { label: "Next level ▶ (dev)", onClick: () => this.startLevel(this.level + 1) },
+              ...(this.level > 1 ? [{ label: "◀ Previous level (dev)", onClick: () => this.startLevel(this.level - 1) }] : []),
+            ]
+          : []),
         { label: "Settings", onClick: () => this.onSettings(() => this.showPausePanel()) },
         { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
         { label: "Main menu", onClick: () => this.leaveTo(this.onMenu) },

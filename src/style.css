@@ -541,3 +541,9 @@ button.icon {
   color: var(--muted);
   min-height: 13px;
 }
+
+.panel-body p.dev {
+  color: #7ab8ff;
+  font-weight: 700;
+  font-size: 13px;
+}

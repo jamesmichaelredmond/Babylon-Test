@@ -14,11 +14,14 @@ const input = new TiltInput(canvas);
 const sfx = new Sfx();
 const game = new Game(canvas, ui, input, sfx);
 const settings: Settings = loadSettings();
+// ?dev in the URL switches dev mode on (and it stays on until turned off in Settings).
+if (new URLSearchParams(location.search).has("dev")) settings.dev = true;
 
 function applySettings(): void {
   // A skin you haven't unlocked (e.g. progress reset) falls back to Classic.
   const skin = skinById(settings.skin);
-  game.setSkin(skin.stars <= game.totalStars ? skin : SKINS[0]);
+  game.devMode = settings.dev;
+  game.setSkin(settings.dev || skin.stars <= game.totalStars ? skin : SKINS[0]);
   sfx.effectsOn = settings.sfx;
   input.sensitivity = sensitivityScale(settings.sensitivity);
   game.ghostEnabled = settings.ghost;
@@ -129,7 +132,7 @@ function showTitle() {
       onClick: () => startAt(saved),
     },
   ];
-  if (saved > 1) buttons.push({ label: "Levels", primary: false, onClick: () => showLevels() });
+  if (saved > 1 || settings.dev) buttons.push({ label: "Levels", primary: false, onClick: () => showLevels() });
   const today = dailyId();
   const dailyBest = game.dailyBest(today);
   buttons.push({
@@ -161,7 +164,7 @@ function showTitle() {
   const stars = game.totalStars;
   ui.showPanel(
     "Tilt Marble Maze",
-    `${stars > 0 ? `<p class="gem">★ ${stars} stars</p>` : ""}${how}<p>Grab every <span class="gem">◆ gem</span> to open the <span class="goal">green ring</span>, then roll into it before time runs out. Mind the holes.</p>`,
+    `${settings.dev ? `<p class="dev">🛠 Dev mode: everything unlocked</p>` : ""}${stars > 0 ? `<p class="gem">★ ${stars} stars</p>` : ""}${how}<p>Grab every <span class="gem">◆ gem</span> to open the <span class="goal">green ring</span>, then roll into it before time runs out. Mind the holes.</p>`,
     buttons,
     "title",
   );
@@ -232,6 +235,15 @@ function showSettings(back: () => void): void {
         onClick: () => ((settings.sensitivity = next[settings.sensitivity]), applySettings(), redraw()),
       },
       {
+        label: `Dev mode: ${onOff(settings.dev)}`,
+        onClick: () => {
+          settings.dev = !settings.dev;
+          applySettings();
+          ui.toast(settings.dev ? "Dev mode on: all levels and marbles unlocked" : "Dev mode off");
+          redraw();
+        },
+      },
+      {
         label: `Graphics: ${game.qualityName} (auto)`,
         onClick: () => (game.resetQuality(), ui.toast("Graphics reset to High; it lowers itself only if needed"), redraw()),
       },
@@ -258,7 +270,7 @@ function swatch(id: string): string {
 function showMarbles(): void {
   const stars = game.totalStars;
   ui.showMarbles(
-    SKINS.map((s) => ({ id: s.id, name: s.name, stars: s.stars, unlocked: s.stars <= stars, swatch: swatch(s.id) })),
+    SKINS.map((s) => ({ id: s.id, name: s.name, stars: s.stars, unlocked: settings.dev || s.stars <= stars, swatch: swatch(s.id) })),
     game.skin.id,
     stars,
     (id) => {

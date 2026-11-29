@@ -31,7 +31,8 @@ Holes sit right on the route, pushed to one side of the corridor so there's a ga
 - **Marble skins** unlocked by total stars: Classic, Tiger's Eye, Cat's Eye, Earth, Solid Gold, Lava, Galaxy.
 - **Generative music** per world (Web Audio, no files), synthesized sound effects, and a rolling rumble that follows your speed.
 - **Game feel:** sawdust on wall hits, camera shake when you fall, gem sparkles, "Close call!" when you escape a hole's lip, level intro banners, haptics.
-- **Settings:** music, sound effects, ghost, tilt sensitivity, and graphics. Graphics quality lowers itself automatically if the frame rate drops.
+- **Settings:** music, sound effects, ghost, tilt sensitivity, graphics, and **Dev mode**.
+- **Dev mode** (Settings, or `?dev` in the URL): every level up to 60 and every marble unlocked, plus Next/Previous level in the pause menu. It doesn't award stars, and turning it off restores your real unlocks. Graphics quality lowers itself automatically if the frame rate drops.
 - **Phone-friendly:** portrait lock on Android (on iOS the game pauses if you rotate), keeps the screen awake while playing, pauses when backgrounded, share button.
 
 There are no image or audio assets at all. Textures, the marble skins, the music and the sounds are all generated at runtime.
