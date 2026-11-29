@@ -27,9 +27,12 @@ export class TiltInput {
 
   lastSource: TiltSource = "none";
 
+  /** Settings multiplier: >1 means less phone tilt / drag is needed for full board tilt. */
+  sensitivity = 1;
+
   /** Screen pixels of drag needed for full tilt. Scaled to the screen so phones feel right. */
   private get dragRange(): number {
-    return Math.max(60, Math.min(window.innerWidth, window.innerHeight) * 0.18);
+    return Math.max(45, (Math.min(window.innerWidth, window.innerHeight) * 0.18) / this.sensitivity);
   }
 
   constructor(private target: HTMLElement) {
@@ -173,7 +176,7 @@ export class TiltInput {
 
     // Portrait: gamma = left/right roll, beta = front/back pitch.
     // Tipping the top edge of the phone down (beta decreasing) should roll the marble up-screen.
-    const fullTiltDeg = 18;
+    const fullTiltDeg = 18 / this.sensitivity;
     const dx = (e.gamma - this.baseline.gamma) / fullTiltDeg;
     const dy = -(e.beta - this.baseline.beta) / fullTiltDeg;
 

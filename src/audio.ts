@@ -2,10 +2,25 @@
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** Effects bus (everything but music), so effects can be turned off on their own. */
+  private fx: GainNode | null = null;
+  private _fxOn = true;
   private lastClick = 0;
   private rollGain: GainNode | null = null;
   private rollFilter: BiquadFilterNode | null = null;
   private _muted = false;
+
+  /** Called once when the audio context exists, so music can hook into the master bus. */
+  onReady: ((ctx: AudioContext, master: GainNode) => void) | null = null;
+
+  get effectsOn(): boolean {
+    return this._fxOn;
+  }
+
+  set effectsOn(on: boolean) {
+    this._fxOn = on;
+    if (this.fx && this.ctx) this.fx.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.02);
+  }
 
   get muted(): boolean {
     return this._muted;
@@ -25,7 +40,11 @@ export class Sfx {
         this.master = this.ctx.createGain();
         this.master.gain.value = 0.5;
         this.master.connect(this.ctx.destination);
+        this.fx = this.ctx.createGain();
+        this.fx.gain.value = this._fxOn ? 1 : 0;
+        this.fx.connect(this.master);
         this.startRollLoop();
+        this.onReady?.(this.ctx, this.master);
       }
       if (this.ctx.state === "suspended") void this.ctx.resume();
     } catch {
@@ -56,7 +75,7 @@ export class Sfx {
     this.rollFilter.frequency.value = 200;
     this.rollGain = this.ctx.createGain();
     this.rollGain.gain.value = 0;
-    src.connect(this.rollFilter).connect(this.rollGain).connect(this.master);
+    src.connect(this.rollFilter).connect(this.rollGain).connect(this.fx!);
     src.start();
   }
 
@@ -70,7 +89,7 @@ export class Sfx {
   }
 
   private tone(freq: number, dur: number, type: OscillatorType, vol: number, when = 0, slideTo?: number) {
-    if (!this.ctx || !this.master || this._muted) return;
+    if (!this.ctx || !this.fx || this._muted || !this._fxOn) return;
     const t = this.ctx.currentTime + when;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -80,7 +99,7 @@ export class Sfx {
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(vol, t + 0.005);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain).connect(this.master);
+    osc.connect(gain).connect(this.fx);
     osc.start(t);
     osc.stop(t + dur + 0.02);
   }

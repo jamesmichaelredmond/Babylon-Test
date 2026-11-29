@@ -4,12 +4,33 @@ import { TiltInput } from "./input";
 import { Sfx } from "./audio";
 import { formatTime, Ui } from "./ui";
 import { dailyId } from "./maze";
+import { Music } from "./music";
+import { loadSettings, saveSettings, sensitivityScale, type Settings } from "./settings";
 
 const canvas = document.getElementById("game") as HTMLCanvasElement;
 const ui = new Ui();
 const input = new TiltInput(canvas);
 const sfx = new Sfx();
 const game = new Game(canvas, ui, input, sfx);
+const settings: Settings = loadSettings();
+
+function applySettings(): void {
+  sfx.effectsOn = settings.sfx;
+  input.sensitivity = sensitivityScale(settings.sensitivity);
+  game.ghostEnabled = settings.ghost;
+  if (game.music) game.music.enabled = settings.music;
+  saveSettings(settings);
+}
+
+// Music needs the audio context, which only exists after the first tap.
+sfx.onReady = (ctx, master) => {
+  const music = new Music(ctx, master);
+  music.setWorld(game.world.id);
+  game.music = music;
+  music.duck(game.phase === "menu");
+  music.enabled = settings.music;
+};
+applySettings();
 
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const isPhone = isTouch && Math.min(screen.width, screen.height) < 600;
@@ -93,6 +114,7 @@ function showTitle() {
       game.startDaily(today);
     },
   });
+  buttons.push({ label: "Settings", primary: false, onClick: () => showSettings(showTitle) });
   if (isTouch && TiltInput.motionSupported) {
     buttons.push({
       label: input.isMotionEnabled ? "Motion: on" : "Use motion control",
@@ -160,12 +182,36 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) game.pause();
 });
 
+function showSettings(back: () => void): void {
+  sfx.unlock();
+  const onOff = (b: boolean) => (b ? "On" : "Off");
+  const sens = { low: "Low", normal: "Normal", high: "High" } as const;
+  const next = { low: "normal", normal: "high", high: "low" } as const;
+  const redraw = () => showSettings(back);
+  ui.showPanel(
+    "Settings",
+    "<p>Tilt sensitivity applies to motion control and dragging.</p>",
+    [
+      { label: `Music: ${onOff(settings.music)}`, onClick: () => ((settings.music = !settings.music), applySettings(), redraw()) },
+      { label: `Sound effects: ${onOff(settings.sfx)}`, onClick: () => ((settings.sfx = !settings.sfx), applySettings(), redraw()) },
+      { label: `Ghost of best run: ${onOff(settings.ghost)}`, onClick: () => ((settings.ghost = !settings.ghost), applySettings(), redraw()) },
+      {
+        label: `Tilt sensitivity: ${sens[settings.sensitivity]}`,
+        onClick: () => ((settings.sensitivity = next[settings.sensitivity]), applySettings(), redraw()),
+      },
+      { label: "Done", primary: true, onClick: back },
+    ],
+    "settings",
+  );
+}
+
 function showLevels() {
   ui.showHud(false);
   ui.showLevelSelect(game.levelList(), game.totalStars, (n) => startAt(n), () => showTitle());
 }
 
 game.onMenu = () => showTitle();
+game.onSettings = (back) => showSettings(back);
 game.onLevels = () => showLevels();
 
 showTitle();

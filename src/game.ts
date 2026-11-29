@@ -36,6 +36,7 @@ import { parTime, starsFor } from "./scoring";
 import { GhostRecorder, loadGhost, saveGhost, type GhostPlayback } from "./ghost";
 import { isWorldStart, worldFor, worldForDaily, worldIndex, type World } from "./worlds";
 import { Themes } from "./themes";
+import type { Music } from "./music";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
 
@@ -77,6 +78,10 @@ export class Game {
   /** Deepest the marble got into a hole's lip on the current pass (0 = not near one). */
   private lipDepth = 0;
   private lastCloseCall = -10;
+  /** Background music, attached by main once audio is unlocked. */
+  music: Music | null = null;
+  /** Settings: show the ghost of your best run. */
+  ghostEnabled = true;
   /** YYYYMMDD while playing the daily maze, otherwise null. */
   daily: number | null = null;
   /** First-ever play: show how to tilt until the player does. */
@@ -120,6 +125,7 @@ export class Game {
   /** Set by main: return to the title screen / open the level select. */
   onMenu: () => void = () => {};
   onLevels: () => void = () => {};
+  onSettings: (back: () => void) => void = () => {};
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -455,6 +461,7 @@ export class Game {
     this.sun.intensity = look.sun;
     this.glow.intensity = look.glow;
     this.spot.setEnabled(look.spotlight);
+    this.music?.setWorld(world.id);
   }
 
   /** Builds a level's board behind the title screen without starting play. */
@@ -517,7 +524,7 @@ export class Game {
     this.par = parTime(this.layout);
     this.elapsed = 0;
     this.ghostRec = new GhostRecorder();
-    this.ghost = loadGhost(this.runKey);
+    this.ghost = this.ghostEnabled ? loadGhost(this.runKey) : null;
     this.ghostMesh.setEnabled(!!this.ghost);
     this.ghostMesh.visibility = 1;
     this.placeGhost();
@@ -755,6 +762,7 @@ export class Game {
   private setPhase(p: Phase): void {
     this.phase = p;
     this.phaseTime = 0;
+    this.music?.duck(p === "menu" || p === "paused" || p === "won" || p === "timeout");
   }
 
   pause(): void {
@@ -762,12 +770,17 @@ export class Game {
     this.phaseBeforePause = this.phase;
     this.setPhase("paused");
     this.input.releaseAll();
+    this.showPausePanel();
+  }
+
+  private showPausePanel(): void {
     this.ui.showPanel(
       "Paused",
       `<p>${this.label} · ${formatTime(this.timeLeft)} left</p>`,
       [
         { label: "Resume", primary: true, onClick: () => this.resume() },
         { label: "Restart", onClick: () => this.restart() },
+        { label: "Settings", onClick: () => this.onSettings(() => this.showPausePanel()) },
         { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
         { label: "Main menu", onClick: () => this.leaveTo(this.onMenu) },
       ],
@@ -789,6 +802,7 @@ export class Game {
     this.ui.hidePanel();
     this.input.calibrate();
     this.phase = this.phaseBeforePause;
+    this.music?.duck(false);
   }
 
   togglePause(): void {
@@ -1102,6 +1116,7 @@ export class Game {
       gemsTotal: this.collected.length,
       goalOpen: this.goalOpen,
       ghost: !!this.ghost,
+      music: this.music ? this.music.enabled : null,
       marble: this.sim ? { ...this.sim.state } : null,
       solution: this.layout ? this.layout.solution.map(toWorld) : [],
       holes: this.layout ? this.layout.holes : [],
