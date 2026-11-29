@@ -4,6 +4,8 @@ export interface HudState {
   level: number;
   timeLeft: number;
   falls: number;
+  gems: number;
+  gemsTotal: number;
 }
 
 interface Button {
@@ -30,6 +32,7 @@ export class Ui {
   private level = $("hud-level");
   private time = $("hud-time");
   private falls = $("hud-falls");
+  private gems = $("hud-gems");
   private overlay = $("overlay");
   private panel = $("panel");
   readonly pauseBtn = $<HTMLButtonElement>("btn-pause");
@@ -45,6 +48,8 @@ export class Ui {
     this.time.textContent = formatTime(h.timeLeft);
     this.time.classList.toggle("warn", h.timeLeft <= 10);
     this.falls.textContent = `${h.falls} ${h.falls === 1 ? "fall" : "falls"}`;
+    this.gems.textContent = `◆ ${h.gems}/${h.gemsTotal}`;
+    this.gems.classList.toggle("done", h.gemsTotal > 0 && h.gems === h.gemsTotal);
     const sec = Math.ceil(h.timeLeft);
     const crossed = sec !== this.lastSecond && sec <= 10 && sec > 0;
     this.lastSecond = sec;

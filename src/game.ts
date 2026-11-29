@@ -15,6 +15,7 @@ import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
+import { CreatePolyhedron } from "@babylonjs/core/Meshes/Builders/polyhedronBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { FresnelParameters } from "@babylonjs/core/Materials/fresnelParameters";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
@@ -23,7 +24,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import "@babylonjs/core/Particles/particleSystemComponent";
 
 import { fitCamera } from "./camera-fit";
-import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, type MazeLayout } from "./maze";
+import { cellCenter, generateLevel, GOAL_RADIUS, levelConfig, PICKUP_RADIUS, type MazeLayout } from "./maze";
 import { DEFAULT_PARAMS, MAX_TILT, MarbleSim, TILT_RESPONSE } from "./physics";
 import { Autopilot } from "./autopilot";
 import type { TiltInput } from "./input";
@@ -61,10 +62,20 @@ export class Game {
   private levelRoot: TransformNode | null = null;
   private marble: Mesh;
   private goalRing: Mesh | null = null;
+  private goalPad: Mesh | null = null;
+  private gemMeshes: Mesh[] = [];
+  private gemPops: { mesh: Mesh; t: number }[] = [];
+  /** collected[i] is true once gem i has been picked up this level. */
+  collected: boolean[] = [];
+  goalOpen = true;
+  private lastLockedHint = 0;
   private goalLight: PointLight;
   private confetti: ParticleSystem;
 
-  private mats: Record<"floor" | "wall" | "hole" | "rim" | "goal" | "start" | "marble", StandardMaterial>;
+  private mats: Record<
+    "floor" | "wall" | "hole" | "rim" | "goal" | "goalLocked" | "gem" | "start" | "marble",
+    StandardMaterial
+  >;
   private holeTexture: DynamicTexture;
 
   layout!: MazeLayout;
@@ -112,7 +123,7 @@ export class Game {
     this.shadows.darkness = 0.35;
 
     this.glow = new GlowLayer("glow", this.scene, { mainTextureSamples: 2 });
-    this.glow.intensity = 0.55;
+    this.glow.intensity = 0.45;
 
     this.goalLight = new PointLight("goalLight", Vector3.Zero(), this.scene);
     this.goalLight.diffuse = new Color3(0.3, 1, 0.55);
@@ -235,12 +246,16 @@ export class Game {
     hole.diffuseColor = Color3.Black();
     hole.specularColor = Color3.Black();
     hole.disableLighting = true;
+    // Decals lie flat on the floor: pull them toward the camera in depth so they never z-fight it.
+    hole.zOffset = -4;
     hole.emissiveColor = Color3.Black();
 
     const rim = new StandardMaterial("rimMat", this.scene);
     rim.diffuseColor = new Color3(0.35, 0.33, 0.32);
     rim.specularColor = new Color3(0.6, 0.6, 0.6);
     rim.specularPower = 40;
+    // The rim must win over the hole decal, which is itself pulled forward over the floor.
+    rim.zOffset = -8;
 
     const goal = new StandardMaterial("goalMat", this.scene);
     goal.diffuseColor = new Color3(0.1, 0.5, 0.25);
@@ -251,6 +266,7 @@ export class Game {
     start.diffuseColor = new Color3(0.9, 0.85, 0.7);
     start.alpha = 0.35;
     start.specularColor = Color3.Black();
+    start.zOffset = -4;
 
     const marble = new StandardMaterial("marbleMat", this.scene);
     marble.diffuseTexture = this.makeMarbleTexture();
@@ -264,7 +280,18 @@ export class Game {
     });
     marble.emissiveColor = new Color3(0.08, 0.08, 0.1);
 
-    return { floor, wall, hole, rim, goal, start, marble };
+    const goalLocked = new StandardMaterial("goalLockedMat", this.scene);
+    goalLocked.diffuseColor = new Color3(0.28, 0.3, 0.36);
+    goalLocked.emissiveColor = new Color3(0.1, 0.11, 0.14);
+    goalLocked.specularColor = Color3.Black();
+
+    const gem = new StandardMaterial("gemMat", this.scene);
+    gem.diffuseColor = new Color3(1, 0.72, 0.12);
+    gem.emissiveColor = new Color3(0.32, 0.18, 0.0);
+    gem.specularColor = new Color3(1, 1, 0.9);
+    gem.specularPower = 48;
+
+    return { floor, wall, hole, rim, goal, goalLocked, gem, start, marble };
   }
 
   private makeConfetti(): ParticleSystem {
@@ -384,7 +411,7 @@ export class Game {
     for (const [i, h] of L.holes.entries()) {
       const disc = CreateDisc(`hole${i}`, { radius: h.radius * 1.25, tessellation: 40 }, this.scene);
       disc.rotation.x = Math.PI / 2;
-      disc.position.set(h.x, 0.004, h.z);
+      disc.position.set(h.x, 0.015, h.z);
       disc.parent = root;
       disc.material = this.mats.hole;
       const rim = CreateTorus(`rim${i}`, { diameter: h.radius * 2.05, thickness: 0.07, tessellation: 40 }, this.scene);
@@ -397,7 +424,7 @@ export class Game {
     const s = this.startPos();
     const startDisc = CreateDisc("start", { radius: 0.6, tessellation: 40 }, this.scene);
     startDisc.rotation.x = Math.PI / 2;
-    startDisc.position.set(s.x, 0.003, s.z);
+    startDisc.position.set(s.x, 0.01, s.z);
     startDisc.parent = root;
     startDisc.material = this.mats.start;
 
@@ -412,8 +439,57 @@ export class Game {
     ring.parent = root;
     ring.material = this.mats.goal;
     this.goalRing = ring;
+    this.goalPad = pad;
     this.goalLight.parent = root;
     this.goalLight.position.set(g.x, 1.2, g.z);
+
+    // Gems: spinning gold octahedrons. The goal stays locked until every one is collected.
+    this.gemMeshes = L.gems.map((gem, i) => {
+      // Octahedron stretched tall, flat shaded so each facet catches the light.
+      const m = CreatePolyhedron(`gem${i}`, { type: 1, size: 0.34, sizeY: 0.5 }, this.scene);
+      m.convertToFlatShadedMesh();
+      m.position.set(gem.x, 0.6, gem.z);
+      m.parent = root;
+      m.material = this.mats.gem;
+      this.shadows.addShadowCaster(m);
+      return m;
+    });
+    this.gemPops = [];
+    this.collected = L.gems.map(() => false);
+    this.setGoalOpen(L.gems.length === 0, false);
+  }
+
+  get gemsCollected(): number {
+    return this.collected.filter(Boolean).length;
+  }
+
+  private setGoalOpen(open: boolean, announce: boolean): void {
+    this.goalOpen = open;
+    const mat = open ? this.mats.goal : this.mats.goalLocked;
+    if (this.goalPad) this.goalPad.material = mat;
+    if (this.goalRing) this.goalRing.material = mat;
+    this.goalLight.intensity = open ? 0.6 : 0;
+    if (!announce) return;
+    this.sfx.goalOpen();
+    this.ui.toast("Goal open! Roll to the green ring");
+    this.burst(this.goalPos(), 70);
+  }
+
+  /** Confetti from a board-space point (emitters are in world space, and the board is tilted). */
+  private burst(p: { x: number; z: number }, count: number): void {
+    this.confetti.emitter = Vector3.TransformCoordinates(new Vector3(p.x, 0.3, p.z), this.board.computeWorldMatrix(true));
+    this.confetti.manualEmitCount = count;
+    this.confetti.start();
+  }
+
+  private collectGem(i: number): void {
+    this.collected[i] = true;
+    const mesh = this.gemMeshes[i];
+    this.shadows.removeShadowCaster(mesh);
+    this.gemPops.push({ mesh, t: 0 });
+    this.sfx.pickup(this.gemsCollected, this.collected.length);
+    this.vibrate(15);
+    if (this.collected.every(Boolean)) this.setGoalOpen(true, true);
   }
 
   /** Frames the whole board for the current screen shape (portrait phone or landscape desktop). */
@@ -450,6 +526,11 @@ export class Game {
     this.camera.alpha = CAMERA_ALPHA;
     this.camera.beta = CAMERA_BETA;
     this.camera.radius = fit.radius;
+    // Depth precision depends on near/far. A 0.1 near plane with the camera 25-50 units away left
+    // too little precision to separate the hole decals from the floor (the flicker). The whole
+    // board is always well past 30% of the camera distance, so clip there.
+    this.camera.minZ = fit.radius * 0.3;
+    this.camera.maxZ = fit.radius * 3;
   }
 
   /* ------------------------------------------------------------------ state */
@@ -487,7 +568,13 @@ export class Game {
   }
 
   private updateHud(): void {
-    const crossed = this.ui.updateHud({ level: this.level, timeLeft: this.timeLeft, falls: this.falls });
+    const crossed = this.ui.updateHud({
+      level: this.level,
+      timeLeft: this.timeLeft,
+      falls: this.falls,
+      gems: this.gemsCollected,
+      gemsTotal: this.collected.length,
+    });
     if (crossed && this.phase === "playing") this.sfx.tick();
   }
 
@@ -509,6 +596,22 @@ export class Game {
     dt = Math.min(dt, 0.1);
     this.checkCanvasSize();
     this.phaseTime += dt;
+
+    const now = performance.now() / 1000;
+    this.gemMeshes.forEach((m, i) => {
+      if (this.collected[i]) return;
+      m.rotation.y += dt * 2.2;
+      m.position.y = 0.6 + Math.sin(now * 3 + i * 1.7) * 0.08;
+    });
+    for (const pop of this.gemPops) {
+      pop.t += dt;
+      const k = Math.min(1, pop.t / 0.3);
+      pop.mesh.scaling.setAll(1 + k * 0.9);
+      pop.mesh.position.y += dt * 3;
+      pop.mesh.visibility = 1 - k;
+      if (k >= 1) pop.mesh.setEnabled(false);
+    }
+    this.gemPops = this.gemPops.filter((p) => p.t < 0.3);
 
     if (this.goalRing) {
       this.goalRing.rotation.y += dt * 1.6;
@@ -567,9 +670,18 @@ export class Game {
           this.vibrate(60);
           this.setPhase("falling");
         } else {
+          this.layout.gems.forEach((gem, i) => {
+            if (!this.collected[i] && Math.hypot(gem.x - s.x, gem.z - s.z) < PICKUP_RADIUS) this.collectGem(i);
+          });
           const g = this.goalPos();
-          if (Math.hypot(s.x - g.x, s.z - g.z) < GOAL_RADIUS) this.win();
+          const atGoal = Math.hypot(s.x - g.x, s.z - g.z) < GOAL_RADIUS;
+          if (atGoal && this.goalOpen) this.win();
           else if (this.timeLeft <= 0) this.timeOut();
+          else if (atGoal && this.elapsed - this.lastLockedHint > 2.5) {
+            this.lastLockedHint = this.elapsed;
+            const left = this.collected.length - this.gemsCollected;
+            this.ui.toast(`Locked: ${left} more ${left === 1 ? "gem" : "gems"} to collect`);
+          }
         }
         this.updateHud();
         break;
@@ -627,14 +739,7 @@ export class Game {
     this.setPhase("won");
     this.sfx.win();
     this.vibrate(30);
-    const g = this.goalPos();
-    // Particle emitter positions are world space; the board is nearly level by now but not quite.
-    this.confetti.emitter = Vector3.TransformCoordinates(
-      new Vector3(g.x, 0.3, g.z),
-      this.board.computeWorldMatrix(true),
-    );
-    this.confetti.manualEmitCount = 160;
-    this.confetti.start();
+    this.burst(this.goalPos(), 160);
 
     const time = this.elapsed;
     const prevBest = this.progress.best[this.level];
@@ -656,7 +761,7 @@ export class Game {
     this.ui.showLevelButton(false);
     this.ui.showPanel(
       `Level ${this.level} cleared`,
-      `<p class="big">${formatTime(w.time)}s</p>${bestLine}<p>${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p>`,
+      `<p class="big">${formatTime(w.time)}s</p>${bestLine}<p>${this.collected.length} gems · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p>`,
       [
         { label: "Next level", primary: true, onClick: () => this.startLevel(this.level + 1) },
         { label: "Replay", onClick: () => this.startLevel(this.level) },
@@ -695,6 +800,9 @@ export class Game {
       level: this.level,
       timeLeft: this.timeLeft,
       falls: this.falls,
+      gems: this.gemsCollected,
+      gemsTotal: this.collected.length,
+      goalOpen: this.goalOpen,
       marble: this.sim ? { ...this.sim.state } : null,
       solution: this.layout ? this.layout.solution.map(toWorld) : [],
       holes: this.layout ? this.layout.holes : [],

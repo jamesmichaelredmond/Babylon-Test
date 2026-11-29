@@ -47,6 +47,17 @@ export class Sfx {
     this.tone(180 + Math.random() * 60, 0.06, "triangle", vol);
   }
 
+  /** Pitch climbs with each gem so the last one sounds like a finish. */
+  pickup(got: number, total: number): void {
+    const base = 880 * Math.pow(2, (got - 1) / Math.max(4, total * 2));
+    this.tone(base, 0.09, "triangle", 0.22);
+    this.tone(base * 1.5, 0.14, "triangle", 0.2, 0.06);
+  }
+
+  goalOpen(): void {
+    [392, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone(f, 0.22, "sine", 0.22, 0.12 + i * 0.07));
+  }
+
   fall(): void {
     this.tone(500, 0.5, "sine", 0.35, 0, 70);
   }

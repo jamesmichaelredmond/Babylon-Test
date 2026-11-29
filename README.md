@@ -1,13 +1,13 @@
 # Tilt Marble Maze
 
-A Babylon.js + TypeScript take on the classic wooden labyrinth game. Tilt the board to roll the marble to the green ring before time runs out, and don't drop it down a hole.
+A Babylon.js + TypeScript take on the classic wooden labyrinth game. Tilt the board to collect every gold gem, which opens the green ring, then roll into it before time runs out, without dropping the marble down a hole.
 
 - **Desktop:** arrow keys / WASD, or click and drag
 - **Phone:** drag anywhere, or tap **Use motion control** and tilt the phone (the 📱 button re-levels to however you're holding it)
 - **Esc / P** pauses; **Enter / Space** hits the highlighted button
 - Phones play in portrait. Android locks rotation (and goes fullscreen) when you tap Play; iOS can't be locked from a web page, so the game pauses if the phone turns sideways. Rotation Lock in Control Center avoids that.
 
-Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Holes sit right on the route, pushed to one side of the corridor so there's a gap to squeeze past, plus trap holes in side branches. Each level adds more holes on the route and narrows the gaps. `tests/solvable.test.ts` drives an autopilot through levels 1–12 on the real physics to prove each one is beatable in time. Best times and the furthest level reached are saved in the browser.
+Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Holes sit right on the route, pushed to one side of the corridor so there's a gap to squeeze past, plus trap holes in side branches. Gems sit both on the route and at the ends of side branches, so some cost a detour; no hole is ever placed on the way to a gem. Each level adds more holes on the route and narrows the gaps. `tests/solvable.test.ts` drives an autopilot through levels 1–12 on the real physics, collecting every gem, to prove each one is beatable in time. Best times and the furthest level reached are saved in the browser.
 
 ## Run it
 

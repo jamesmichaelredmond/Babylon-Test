@@ -96,7 +96,7 @@ function showTitle() {
   game.showPreview(saved);
   ui.showPanel(
     "Tilt Marble Maze",
-    `${how}<p>Roll the marble to the <span class="goal">green ring</span> before time runs out. Avoid the holes.</p>`,
+    `${how}<p>Grab every <span class="gem">◆ gem</span> to open the <span class="goal">green ring</span>, then roll into it before time runs out. Mind the holes.</p>`,
     buttons,
     "title",
   );

@@ -79,6 +79,10 @@ describe("fitCamera", () => {
           xs.push(q.x);
           ys.push(q.y);
         }
+        // The game clips at 30% of the camera distance for depth precision; nothing visible may be
+        // that close, including the marble dropping in from 5 units up.
+        const high = tiltedCorners({ ...i, yMax: 5 }, [-1, 0, 1]);
+        for (const p of high) expect(Vector3.TransformCoordinates(p, view).z).toBeGreaterThan(fit.radius * 0.3 * 1.2);
         // Not wastefully zoomed out: some edge comes close to the safe area at full tilt.
         const slack = Math.min(
           i.safe.right - Math.max(...xs),

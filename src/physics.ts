@@ -29,10 +29,10 @@ export interface PhysicsParams {
 
 export const DEFAULT_PARAMS: PhysicsParams = {
   radius: 0.42,
-  gravity: 46,
-  rollingDrag: 0.55,
+  gravity: 60,
+  rollingDrag: 0.45,
   restitution: 0.35,
-  maxSpeed: 13,
+  maxSpeed: 16,
   fixedStep: 1 / 240,
 };
 

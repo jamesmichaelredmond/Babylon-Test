@@ -60,10 +60,19 @@ body {
   font-size: 15px;
 }
 
-#hud-falls {
-  font-size: 12px;
+.hud-sub {
+  font-size: 13px;
   color: var(--muted);
   font-weight: 500;
+}
+
+#hud-gems {
+  color: #ffc83d;
+  font-weight: 700;
+}
+
+#hud-gems.done {
+  color: var(--accent);
 }
 
 #hud-time {
@@ -192,6 +201,11 @@ button.icon {
 
 .panel-body .goal {
   color: var(--accent);
+  font-weight: 600;
+}
+
+.panel-body .gem {
+  color: #ffc83d;
   font-weight: 600;
 }
 

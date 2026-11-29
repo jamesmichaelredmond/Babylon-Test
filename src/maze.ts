@@ -48,6 +48,16 @@ export interface MazeLayout {
   solution: Cell[];
   /** passages[row][col] bit flags: N=1, E=2, S=4, W=8 means "open in that direction". */
   passages: number[][];
+  /** Pick-ups that must all be collected before the goal opens. */
+  gems: Gem[];
+}
+
+export interface Gem {
+  x: number;
+  z: number;
+  cell: Cell;
+  /** True if the gem sits off the route, so getting it means a detour. */
+  detour: boolean;
 }
 
 export const N = 1;
@@ -184,6 +194,8 @@ export interface LevelConfig {
   pathOffset: number;
   /** Trap holes in side branches. */
   trapHoles: number;
+  /** Gems to collect before the goal opens. */
+  gems: number;
   /** Seconds allowed to finish. */
   timeLimit: number;
   seed: number;
@@ -198,9 +210,10 @@ export function levelConfig(level: number, seedBase = 1337): LevelConfig {
   const pathHoles = Math.min(1 + l, 12);
   const pathOffset = Math.max(0.38, 0.52 - (l - 1) * 0.02);
   const trapHoles = Math.min(1 + Math.floor(l * 0.75), 8);
+  const gems = Math.min(2 + Math.floor(l / 2), 7);
   const cells = cols * rows;
-  const timeLimit = Math.round(20 + cells * 0.9 + pathHoles * 2.5 + trapHoles);
-  return { cols, rows, pathHoles, pathOffset, trapHoles, timeLimit, seed: seedBase + l * 7919 };
+  const timeLimit = Math.round(20 + cells * 0.9 + pathHoles * 2.5 + trapHoles + gems * 6);
+  return { cols, rows, pathHoles, pathOffset, trapHoles, gems, timeLimit, seed: seedBase + l * 7919 };
 }
 
 export const CELL_SIZE = 2.5;
@@ -208,6 +221,8 @@ export const WALL_THICKNESS = 0.3;
 export const HOLE_RADIUS = 0.55;
 /** Marble center within this distance of the goal center wins the level. */
 export const GOAL_RADIUS = 0.55;
+/** Marble center within this distance of a gem picks it up. */
+export const PICKUP_RADIUS = 0.6;
 
 /**
  * A hole sits in the middle of its cell, except in a dead end, where it's pushed toward the
@@ -235,6 +250,8 @@ export function placeHole(
 }
 
 export interface MazeOptions {
+  /** Gems to collect before the goal opens. */
+  gems?: number;
   /** Holes placed in the way on straight stretches of the solution path. */
   pathHoles?: number;
   /** Distance of path holes from the corridor centerline. */
@@ -291,9 +308,76 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
     });
   }
 
-  // 2) Trap holes in side branches, preferring cells right next to the route, where an
+  // 2) Gems. Roughly half on the route (in cells without a hole) and half at the ends of side
+  //    branches a few cells off the route, so collecting them means a detour. Traps are placed
+  //    afterwards and never on the way to a gem.
+  const key = (c: Cell) => `${c.col},${c.row}`;
+  const routeKeys = new Set(solution.map(key));
+  const holeCells = new Set(usedPath.map((k) => key(solution[k])));
+  const gemCount = opts.gems ?? 0;
+  const gems: Gem[] = [];
+  const reserved = new Set<string>(routeKeys); // cells that must stay hole-free (route + detours)
+
+  // Distance from the route for every cell, and the route index each side branch hangs off.
+  const branchFrom = new Map<string, { dist: number }>();
+  {
+    const queue: Cell[] = [...solution];
+    for (const c of solution) branchFrom.set(key(c), { dist: 0 });
+    while (queue.length) {
+      const cur = queue.shift()!;
+      const info = branchFrom.get(key(cur))!;
+      for (const d of DIRS) {
+        if (!(passages[cur.row][cur.col] & d.bit)) continue;
+        const next = { col: cur.col + d.dc, row: cur.row + d.dr };
+        if (branchFrom.has(key(next))) continue;
+        branchFrom.set(key(next), { dist: info.dist + 1 });
+        queue.push(next);
+      }
+    }
+  }
+  const openings = (c: Cell) => DIRS.filter((d) => passages[c.row][c.col] & d.bit).length;
+  const farFromGems = (c: Cell) => gems.every((g) => Math.abs(g.cell.col - c.col) + Math.abs(g.cell.row - c.row) >= 2);
+
+  // Side-branch gems: dead ends 1-4 cells off the route, nearer ones preferred.
+  const offRoute: Cell[] = [];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const cell = { col: c, row: r };
+      const dist = branchFrom.get(key(cell))!.dist;
+      if (dist >= 1 && dist <= 4 && openings(cell) === 1) offRoute.push(cell);
+    }
+  const shuffle = <T,>(arr: T[]) => {
+    for (let k = arr.length - 1; k > 0; k--) {
+      const j = Math.floor(rand() * (k + 1));
+      [arr[k], arr[j]] = [arr[j], arr[k]];
+    }
+    return arr;
+  };
+  shuffle(offRoute).sort((a, b) => branchFrom.get(key(a))!.dist - branchFrom.get(key(b))!.dist);
+  const detourTarget = Math.ceil(gemCount / 2);
+  for (const cell of offRoute) {
+    if (gems.filter((g) => g.detour).length >= detourTarget) break;
+    if (!farFromGems(cell)) continue;
+    const c = cellCenter(cell, cols, rows, cellSize);
+    gems.push({ x: c.x, z: c.z, cell, detour: true });
+    // Reserve the branch back to the route so no trap hole blocks it.
+    for (const step of findPath(passages, cell, solution[0])) {
+      if (routeKeys.has(key(step))) break;
+      reserved.add(key(step));
+    }
+  }
+  // Route gems fill the rest: not at the start or goal, not in a cell with a hole.
+  const routeSpots = shuffle(solution.slice(2, -2).filter((c) => !holeCells.has(key(c))));
+  for (const cell of routeSpots) {
+    if (gems.length >= gemCount) break;
+    if (!farFromGems(cell)) continue;
+    const c = cellCenter(cell, cols, rows, cellSize);
+    gems.push({ x: c.x, z: c.z, cell, detour: false });
+  }
+
+  // 3) Trap holes in side branches, preferring cells right next to the route, where an
   //    overshoot at a junction ends up.
-  const onPath = new Set(solution.map((c) => `${c.col},${c.row}`));
+  const onPath = reserved;
   const nearEnds = (c: Cell) =>
     Math.abs(c.col - start.col) + Math.abs(c.row - start.row) <= 1 ||
     Math.abs(c.col - goal.col) + Math.abs(c.row - goal.row) <= 1;
@@ -337,6 +421,7 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
     goal,
     solution,
     passages,
+    gems,
   };
 }
 
@@ -344,6 +429,7 @@ export function generateMaze(cols: number, rows: number, holeCount: number, seed
 export function generateLevel(level: number): MazeLayout {
   const cfg = levelConfig(level);
   return generateMaze(cfg.cols, cfg.rows, cfg.trapHoles, cfg.seed, {
+    gems: cfg.gems,
     pathHoles: cfg.pathHoles,
     pathOffset: cfg.pathOffset,
   });
