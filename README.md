@@ -1,0 +1,44 @@
+# Tilt Marble Maze
+
+A Babylon.js + TypeScript take on the classic wooden labyrinth game. Tilt the board to roll the marble to the green ring before time runs out, and don't drop it down a hole.
+
+- **Desktop:** arrow keys / WASD, or click and drag
+- **Phone:** drag anywhere, or tap **Use motion control** and tilt the phone (the 📱 button re-levels to however you're holding it)
+- **Esc / P** pauses; **Enter / Space** hits the highlighted button
+
+Every level is a procedurally generated "perfect" maze (exactly one route between any two cells), seeded so level N is the same for everyone. Mazes grow and gain holes as you go. Holes are never placed on the solution path, so every level is always beatable. Best times and the furthest level reached are saved in the browser.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # local dev server
+npm test           # unit tests (maze generation, physics, rendering sign conventions)
+npm run build      # typecheck + production build into dist/
+npm run preview    # serve the production build
+```
+
+To test on a phone on the same Wi-Fi: `npm run dev -- --host`, then open the printed network URL. Motion control needs HTTPS on iOS, so use the deployed site (or a tunnel) for that.
+
+## Deploy
+
+It's a static Vite site with no server. On Vercel, import the repo with the **Vite** preset (build `npm run build`, output `dist`). Any static host works the same way.
+
+## How it's put together
+
+| File | What it does |
+| --- | --- |
+| `src/maze.ts` | Seeded maze carving (recursive backtracker), BFS solution path, wall boxes, hole placement, difficulty curve |
+| `src/physics.ts` | Custom fixed-step marble physics: rolling-sphere acceleration from tilt, circle-vs-box wall collisions, hole lips |
+| `src/game.ts` | Babylon scene, procedural textures, level meshes, camera framing, game states (drop, play, fall, win, timeout, pause) |
+| `src/input.ts` | Keyboard, drag, and device-orientation tilt input |
+| `src/audio.ts` | Synthesized sound effects (no audio files) |
+| `src/ui.ts`, `src/style.css` | HUD and menus |
+
+The physics runs on a flat board with tilted gravity, while the renderer rotates the board to match. This avoids the tunneling and jitter you get from tilting a real physics body under a fast marble. `tests/visual-tilt.test.ts` pins down Babylon's rotation signs so the picture always matches the physics.
+
+There are no external assets: wood grain, the marble's stripes, holes and confetti are all drawn to canvas textures at runtime.
+
+## Testing notes
+
+`?debug` in the URL exposes `window.__maze` (`snapshot()`, `setTilt(x, z)`, `clearTilt()`, `start(level)`). This lets automated browser tests drive the marble along the solution path and confirm levels can be cleared.
