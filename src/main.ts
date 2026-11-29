@@ -80,7 +80,7 @@ function showTitle() {
       onClick: () => startAt(saved),
     },
   ];
-  if (saved > 1) buttons.push({ label: "Start over", primary: false, onClick: () => startAt(1) });
+  if (saved > 1) buttons.push({ label: "Levels", primary: false, onClick: () => showLevels() });
   if (isTouch && TiltInput.motionSupported) {
     buttons.push({
       label: input.isMotionEnabled ? "Motion: on" : "Use motion control",
@@ -94,9 +94,10 @@ function showTitle() {
   }
   ui.showHud(false);
   game.showPreview(saved);
+  const stars = game.totalStars;
   ui.showPanel(
     "Tilt Marble Maze",
-    `${how}<p>Grab every <span class="gem">◆ gem</span> to open the <span class="goal">green ring</span>, then roll into it before time runs out. Mind the holes.</p>`,
+    `${stars > 0 ? `<p class="gem">★ ${stars} stars</p>` : ""}${how}<p>Grab every <span class="gem">◆ gem</span> to open the <span class="goal">green ring</span>, then roll into it before time runs out. Mind the holes.</p>`,
     buttons,
     "title",
   );
@@ -146,6 +147,14 @@ window.addEventListener("keydown", (e) => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) game.pause();
 });
+
+function showLevels() {
+  ui.showHud(false);
+  ui.showLevelSelect(game.levelList(), game.totalStars, (n) => startAt(n), () => showTitle());
+}
+
+game.onMenu = () => showTitle();
+game.onLevels = () => showLevels();
 
 showTitle();
 checkOrientation();

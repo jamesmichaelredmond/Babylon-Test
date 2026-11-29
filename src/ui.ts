@@ -126,6 +126,44 @@ export class Ui {
     (row.querySelector("button.primary") as HTMLButtonElement | null)?.focus();
   }
 
+  /** Grid of level tiles. Unlocked levels are buttons; the next locked one is shown greyed out. */
+  showLevelSelect(
+    levels: { n: number; stars: number; best?: number; locked: boolean }[],
+    totalStars: number,
+    onPick: (n: number) => void,
+    onBack: () => void,
+  ): void {
+    this.showPanel("Levels", `<p>★ ${totalStars} / ${levels.filter((l) => !l.locked).length * 3}</p>`, [
+      { label: "Back", onClick: onBack },
+    ], "levels");
+    const grid = document.createElement("div");
+    grid.className = "level-grid";
+    for (const l of levels) {
+      const b = document.createElement("button");
+      b.className = "level-tile" + (l.locked ? " locked" : "");
+      b.disabled = l.locked;
+      const num = document.createElement("span");
+      num.className = "n";
+      num.textContent = l.locked ? "🔒" : String(l.n);
+      const st = document.createElement("span");
+      st.className = "s";
+      st.textContent = l.locked ? "" : "★".repeat(l.stars) + "☆".repeat(3 - l.stars);
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = l.best !== undefined ? `${formatTime(l.best)}s` : "";
+      b.append(num, st, t);
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        onPick(l.n);
+      });
+      grid.appendChild(b);
+    }
+    this.panel.querySelector(".panel-body")!.appendChild(grid);
+    // Scroll the newest unlocked level into view.
+    const tiles = grid.querySelectorAll<HTMLButtonElement>("button:not(.locked)");
+    tiles[tiles.length - 1]?.scrollIntoView({ block: "nearest" });
+  }
+
   hidePanel(): void {
     this.overlay.classList.add("hidden");
   }

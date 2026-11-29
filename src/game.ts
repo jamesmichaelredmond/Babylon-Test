@@ -30,7 +30,8 @@ import { Autopilot } from "./autopilot";
 import type { TiltInput } from "./input";
 import type { Sfx } from "./audio";
 import { formatTime, type Ui } from "./ui";
-import { loadProgress, saveProgress, type Progress } from "./storage";
+import { loadProgress, saveProgress, totalStars, type Progress } from "./storage";
+import { parTime, starsFor } from "./scoring";
 
 export type Phase = "menu" | "dropping" | "playing" | "falling" | "won" | "timeout" | "paused";
 
@@ -95,6 +96,11 @@ export class Game {
   private fallFrom = { x: 0, z: 0 };
   private fallHole = { x: 0, z: 0 };
   private progress: Progress;
+  /** 3-star time for the current level. */
+  par = 0;
+  /** Set by main: return to the title screen / open the level select. */
+  onMenu: () => void = () => {};
+  onLevels: () => void = () => {};
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -161,6 +167,19 @@ export class Game {
 
   get savedLevel(): number {
     return this.progress.maxLevel;
+  }
+
+  get totalStars(): number {
+    return totalStars(this.progress);
+  }
+
+  /** Level select data: every unlocked level plus the next locked one. */
+  levelList(): { n: number; stars: number; best?: number; locked: boolean }[] {
+    const out = [];
+    for (let n = 1; n <= this.progress.maxLevel + 1; n++) {
+      out.push({ n, stars: this.progress.stars[n] ?? 0, best: this.progress.best[n], locked: n > this.progress.maxLevel });
+    }
+    return out;
   }
 
   /* ------------------------------------------------------------------ setup helpers */
@@ -426,6 +445,7 @@ export class Game {
     const s = this.startPos();
     this.sim = new MarbleSim(s.x, s.z, this.layout.walls, this.layout.holes);
     this.timeLeft = cfg.timeLimit;
+    this.par = parTime(this.layout);
     this.elapsed = 0;
     this.falls = 0;
     this.tilt = { x: 0, z: 0 };
@@ -438,7 +458,7 @@ export class Game {
     this.fitCamera(); // after the HUD is visible so its height is measured
     this.setPhase("dropping");
     const n = this.layout.gems.length;
-    this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ${Math.round(this.timeLeft)}s on the clock`);
+    this.ui.banner(`Level ${this.level}`, `${n} ${n === 1 ? "gem" : "gems"} · ★★★ under ${this.par}s`);
   }
 
   private startPos() {
@@ -629,8 +649,18 @@ export class Game {
       [
         { label: "Resume", primary: true, onClick: () => this.resume() },
         { label: "Restart level", onClick: () => this.startLevel(this.level) },
+        { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
+        { label: "Main menu", onClick: () => this.leaveTo(this.onMenu) },
       ],
     );
+  }
+
+  /** Stop the current run and hand over to a menu. */
+  private leaveTo(go: () => void): void {
+    this.autopilot = null;
+    this.ui.showHud(false);
+    this.showPreview(this.level);
+    go();
   }
 
   resume(): void {
@@ -844,12 +874,15 @@ export class Game {
     const prevBest = this.progress.best[this.level];
     const isBest = prevBest === undefined || time < prevBest;
     if (isBest) this.progress.best[this.level] = time;
+    const stars = starsFor(time, this.par);
+    const prevStars = this.progress.stars[this.level] ?? 0;
+    this.progress.stars[this.level] = Math.max(prevStars, stars);
     this.progress.maxLevel = Math.max(this.progress.maxLevel, this.level + 1);
     saveProgress(this.progress);
-    this.lastWin = { time, isBest, prevBest };
+    this.lastWin = { time, isBest, prevBest, stars };
   }
 
-  private lastWin: { time: number; isBest: boolean; prevBest: number | undefined } | null = null;
+  private lastWin: { time: number; isBest: boolean; prevBest: number | undefined; stars: number } | null = null;
 
   private showWinPanel(): void {
     const w = this.lastWin;
@@ -857,13 +890,21 @@ export class Game {
     const bestLine = w.isBest
       ? `<p class="best">${w.prevBest === undefined ? "First clear!" : "New best time!"}</p>`
       : `<p>Best: ${formatTime(w.prevBest!)}s</p>`;
+    const starHtml = [1, 2, 3].map((i) => `<span class="${i <= w.stars ? "" : "dim"}">★</span>`).join("");
+    const nextStar =
+      w.stars === 3
+        ? "Perfect run!"
+        : w.stars === 2
+          ? `★★★ under ${this.par}s`
+          : `★★ under ${Math.floor(this.par * 1.5)}s · ★★★ under ${this.par}s`;
     this.ui.showLevelButton(false);
     this.ui.showPanel(
       `Level ${this.level} cleared`,
-      `<p class="big">${formatTime(w.time)}s</p>${bestLine}<p>${this.collected.length} gems · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p>`,
+      `<p class="stars">${starHtml}</p><p class="big">${formatTime(w.time)}s</p>${bestLine}<p class="par">${nextStar}</p><p>${this.collected.length} gems · ${this.falls} ${this.falls === 1 ? "fall" : "falls"}</p>`,
       [
         { label: "Next level", primary: true, onClick: () => this.startLevel(this.level + 1) },
-        { label: "Replay", onClick: () => this.startLevel(this.level) },
+        { label: w.stars < 3 ? "Retry for ★★★" : "Replay", onClick: () => this.startLevel(this.level) },
+        { label: "Levels", onClick: () => this.leaveTo(this.onLevels) },
       ],
       "win",
     );
